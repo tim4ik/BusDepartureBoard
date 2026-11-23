@@ -92,10 +92,11 @@ public static class ApiEndpoints
             });
         }).WithName("GetVehicles");
 
-        app.MapGet("/healthz", (SnapshotHolder snapshots, NetworkHolder networks) =>
+        app.MapGet("/healthz", (SnapshotHolder snapshots, NetworkHolder networks, FeedStatus feed) =>
         {
             var snapshot = snapshots.Current;
             var vehicles = snapshot.Vehicles.Count;
+            var feedStatus = feed.Current;
             var matched = snapshot.Vehicles.Count(v => v.State == TrackState.Matched);
             return Results.Ok(new
             {
@@ -104,6 +105,14 @@ public static class ApiEndpoints
                 feedLagSeconds = snapshot.FeedLag?.TotalSeconds,
                 vehicles,
                 matchedRatio = vehicles == 0 ? (double?)null : (double)matched / vehicles,
+                feed = new
+                {
+                    lastFetch = feedStatus.LastFetchAt,
+                    lastSuccess = feedStatus.LastSuccessAt,
+                    lastHttpStatus = feedStatus.LastHttpStatus,
+                    lastError = feedStatus.LastError,
+                    consecutiveFailures = feedStatus.ConsecutiveFailures,
+                },
                 networkVersion = networks.Current?.Version,
                 networkServiceDate = networks.Current?.ServiceDate,
                 // TODO: GTFS file date, once the loader reads it.
