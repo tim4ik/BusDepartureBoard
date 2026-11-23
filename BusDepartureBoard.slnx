@@ -1,6 +1,15 @@
 <Solution>
+  <Folder Name="/tests/">
+    <Project Path="tests/BusDepartureBoard.Engine.Tests/BusDepartureBoard.Engine.Tests.csproj" />
+    <Project Path="tests/BusDepartureBoard.Storage.Tests/BusDepartureBoard.Storage.Tests.csproj" />
+  </Folder>
   <Project Path="BusDepartureBoard.ApiService/BusDepartureBoard.ApiService.csproj" />
   <Project Path="BusDepartureBoard.AppHost/BusDepartureBoard.AppHost.csproj" />
+  <Project Path="BusDepartureBoard.Bods/BusDepartureBoard.Bods.csproj" />
+  <Project Path="BusDepartureBoard.Domain/BusDepartureBoard.Domain.csproj" />
+  <Project Path="BusDepartureBoard.Engine/BusDepartureBoard.Engine.csproj" />
+  <Project Path="BusDepartureBoard.Replay/BusDepartureBoard.Replay.csproj" />
   <Project Path="BusDepartureBoard.ServiceDefaults/BusDepartureBoard.ServiceDefaults.csproj" />
+  <Project Path="BusDepartureBoard.Storage/BusDepartureBoard.Storage.csproj" />
   <Project Path="BusDepartureBoard.Web/BusDepartureBoard.Web.csproj" />
 </Solution>

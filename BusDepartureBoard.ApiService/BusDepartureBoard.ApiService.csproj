@@ -4,10 +4,14 @@
     <TargetFramework>net11.0</TargetFramework>
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
+    <UserSecretsId>7a1c2f0e-5b6d-4e3a-9c84-2d0b6f1e8a47</UserSecretsId>
   </PropertyGroup>
 
   <ItemGroup>
     <ProjectReference Include="..\BusDepartureBoard.ServiceDefaults\BusDepartureBoard.ServiceDefaults.csproj" />
+    <ProjectReference Include="..\BusDepartureBoard.Engine\BusDepartureBoard.Engine.csproj" />
+    <ProjectReference Include="..\BusDepartureBoard.Bods\BusDepartureBoard.Bods.csproj" />
+    <ProjectReference Include="..\BusDepartureBoard.Storage\BusDepartureBoard.Storage.csproj" />
   </ItemGroup>
 
   <ItemGroup>

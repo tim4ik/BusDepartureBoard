@@ -361,3 +361,6 @@ MigrationBackup/
 
 # Fody - auto-generated XML schema
 FodyWeavers.xsd
+# Local runtime data (raw feed archive, passages, replay output)
+data/
+/Bus ETA Service — Architecture.md

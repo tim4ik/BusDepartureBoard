@@ -1,7 +1,82 @@
 ﻿@page "/"
+@attribute [StreamRendering(true)]
 
-<PageTitle>Home</PageTitle>
+@inject DeparturesApiClient Api
 
-<h1>Hello, world!</h1>
+<PageTitle>Departures</PageTitle>
 
-Welcome to your new app.
+<h1>Departures</h1>
+
+<form method="get" class="row g-2 mb-3">
+    <div class="col-auto">
+        <input class="form-control" name="stop" placeholder="Stop name or ATCO code" value="@Stop" />
+    </div>
+    <div class="col-auto">
+        <button class="btn btn-primary" type="submit">Show</button>
+    </div>
+</form>
+
+@if (string.IsNullOrWhiteSpace(Stop))
+{
+    <p>Search for a stop to see its departures.</p>
+}
+else if (stops is null)
+{
+    <p><em>Loading...</em></p>
+}
+else if (stops.Length == 0)
+{
+    <p>No stops found for "@Stop".</p>
+}
+else
+{
+    @foreach (var stop in stops)
+    {
+        <h2 class="h5 mt-3">@stop.Name <small class="text-muted">@stop.Atco</small></h2>
+        @if (departures.TryGetValue(stop.Atco, out var list) && list.Length > 0)
+        {
+            <table class="table">
+                <thead>
+                    <tr><th>Line</th><th>Destination</th><th>Due</th><th></th></tr>
+                </thead>
+                <tbody>
+                    @foreach (var d in list)
+                    {
+                        <tr>
+                            <td>@d.Line</td>
+                            <td>@d.Destination</td>
+                            <td>@d.Expected.ToLocalTime().ToString("HH:mm")</td>
+                            <td>@(d.IsLive ? "live" : "scheduled")</td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        }
+        else
+        {
+            <p>No departures in the next hour.</p>
+        }
+    }
+}
+
+@code {
+    [SupplyParameterFromQuery(Name = "stop")]
+    private string? Stop { get; set; }
+
+    private StopInfo[]? stops;
+    private readonly Dictionary<string, Departure[]> departures = [];
+
+    protected override async Task OnInitializedAsync()
+    {
+        if (string.IsNullOrWhiteSpace(Stop))
+        {
+            return;
+        }
+
+        stops = await Api.SearchStopsAsync(Stop);
+        foreach (var stop in stops.Take(5))
+        {
+            departures[stop.Atco] = await Api.GetDeparturesAsync(stop.Atco);
+        }
+    }
+}

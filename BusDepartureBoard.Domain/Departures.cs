@@ -1,0 +1,28 @@
+namespace BusDepartureBoard.Domain;
+
+public sealed record Departure(
+    string TripId,
+    string Operator,
+    string Line,
+    string? Destination,
+    DateTimeOffset Scheduled,
+    DateTimeOffset Expected,
+    EtaSource Source,
+    int? LastSeenSeconds,
+    double? UncertaintySeconds);
+
+/// <summary>Immutable; replaced each tick. Generation increments per snapshot and feeds the ETag.</summary>
+public sealed record DepartureSnapshot(
+    long Generation,
+    DateTimeOffset GeneratedAt,
+    TimeSpan? FeedLag,
+    IReadOnlyDictionary<string, IReadOnlyList<Departure>> DeparturesByStop,
+    IReadOnlyList<VehicleView> Vehicles)
+{
+    public static DepartureSnapshot Empty { get; } = new(
+        0, DateTimeOffset.MinValue, null,
+        new Dictionary<string, IReadOnlyList<Departure>>(), []);
+}
+
+/// <summary>A live vehicle for the map, with its match state.</summary>
+public sealed record VehicleView(VehicleId Vehicle, double Lat, double Lon, double? Bearing, string? Line, TrackState State);

@@ -1,17 +1,62 @@
+using System.Threading.Channels;
+using BusDepartureBoard.ApiService.Endpoints;
+using BusDepartureBoard.ApiService.Services;
+using BusDepartureBoard.Bods;
+using BusDepartureBoard.Domain;
+using BusDepartureBoard.Engine;
+using BusDepartureBoard.Storage;
+
 var builder = WebApplication.CreateBuilder(args);
 
 // Add service defaults & Aspire client integrations.
 builder.AddServiceDefaults();
 
-// Add services to the container.
 builder.Services.AddProblemDetails();
-
-// Learn more about configuring OpenAPI at https://aka.ms/aspnet/openapi
 builder.Services.AddOpenApi();
+
+// Configuration: scope is config, not code. The BODS key comes from BusEta__Bods__ApiKey (user-secrets in development).
+builder.Services.Configure<ScopeOptions>(builder.Configuration.GetSection(ScopeOptions.Section));
+builder.Services.Configure<BodsOptions>(builder.Configuration.GetSection(BodsOptions.Section));
+builder.Services.Configure<ArchiveOptions>(builder.Configuration.GetSection(ArchiveOptions.Section));
+builder.Services.Configure<DatabaseOptions>(builder.Configuration.GetSection(DatabaseOptions.Section));
+
+// Clock and time zone. The engine never reads the clock itself; replay swaps in a FakeTimeProvider.
+builder.Services.AddSingleton(TimeProvider.System);
+builder.Services.AddSingleton(TimeZoneInfo.FindSystemTimeZoneById(
+    builder.Configuration["BusEta:TimeZone"] ?? "Europe/London"));
+
+// Seams: swap implementations here (Kalman predictor, another database, more operators) without touching other boxes.
+builder.Services.AddSingleton<INetworkProvider, BodsGtfsProvider>();
+builder.Services.AddSingleton<ITripMatcher, LineOriginTimeMatcher>();
+builder.Services.AddSingleton<IEtaPredictor, ScheduleDelayPredictor>();
+builder.Services.AddSingleton<IRawArchive, GzipRawArchive>();
+builder.Services.AddSingleton<SqliteDatabase>();
+builder.Services.AddSingleton<IPassageSink, SqlitePassageSink>();
+builder.Services.AddHttpClient<IPositionSource, BodsSiriVmSource>(client =>
+    client.BaseAddress = new Uri("https://data.bus-data.dft.gov.uk/")) // TODO: confirm host when implementing block 1.
+    // BODS takes the key as a query parameter, so never log request URLs. Also check OpenTelemetry's url.full redaction.
+    .RemoveAllLoggers();
+
+// Published state: one reference each, swapped by the engine and read lock-free by API handlers.
+builder.Services.AddSingleton<SnapshotHolder>();
+builder.Services.AddSingleton<NetworkHolder>();
+
+// Bounded channels, single consumer each, so the engine hot path needs no locks.
+builder.Services.AddSingleton(Channel.CreateBounded<PingBatch>(
+    new BoundedChannelOptions(64) { SingleReader = true, FullMode = BoundedChannelFullMode.Wait }));
+builder.Services.AddSingleton(Channel.CreateBounded<StopPassage>(
+    new BoundedChannelOptions(10_000) { SingleReader = true, FullMode = BoundedChannelFullMode.Wait }));
+
+builder.Services.AddHostedService<PollerService>();
+builder.Services.AddHostedService<EngineService>();
+builder.Services.AddHostedService<PassageWriterService>();
 
 var app = builder.Build();
 
-// Configure the HTTP request pipeline.
+// Create the database file and apply pending schema migrations before any hosted service starts writing.
+var schemaVersion = app.Services.GetRequiredService<SqliteDatabase>().Migrate();
+app.Logger.LogInformation("SQLite schema at version {Version}", schemaVersion);
+
 app.UseExceptionHandler();
 
 if (app.Environment.IsDevelopment())
@@ -19,29 +64,7 @@ if (app.Environment.IsDevelopment())
     app.MapOpenApi();
 }
 
-string[] summaries = ["Freezing", "Bracing", "Chilly", "Cool", "Mild", "Warm", "Balmy", "Hot", "Sweltering", "Scorching"];
-
-app.MapGet("/", () => "API service is running. Navigate to /weatherforecast to see sample data.");
-
-app.MapGet("/weatherforecast", () =>
-{
-    var forecast = Enumerable.Range(1, 5).Select(index =>
-        new WeatherForecast
-        (
-            DateOnly.FromDateTime(DateTime.Now.AddDays(index)),
-            Random.Shared.Next(-20, 55),
-            summaries[Random.Shared.Next(summaries.Length)]
-        ))
-        .ToArray();
-    return forecast;
-})
-.WithName("GetWeatherForecast");
-
+app.MapBusEtaApi();
 app.MapDefaultEndpoints();
 
 app.Run();
-
-record WeatherForecast(DateOnly Date, int TemperatureC, string? Summary)
-{
-    public int TemperatureF => 32 + (int)(TemperatureC / 0.5556);
-}

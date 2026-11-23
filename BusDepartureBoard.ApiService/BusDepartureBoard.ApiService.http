@@ -1,6 +1,21 @@
 @ApiService_HostAddress = http://localhost:5366
 
-GET {{ApiService_HostAddress}}/weatherforecast/
+GET {{ApiService_HostAddress}}/v1/stops?q=station
+Accept: application/json
+
+###
+
+GET {{ApiService_HostAddress}}/v1/stops/{{atco}}/departures?window=60
+Accept: application/json
+
+###
+
+GET {{ApiService_HostAddress}}/v1/vehicles
+Accept: application/json
+
+###
+
+GET {{ApiService_HostAddress}}/healthz
 Accept: application/json
 
 ###
