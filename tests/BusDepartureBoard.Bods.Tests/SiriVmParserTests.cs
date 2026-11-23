@@ -171,6 +171,14 @@ public class SiriVmParserTests
     }
 
     [Fact]
+    public void Out_of_range_cycle_is_treated_as_missing()
+    {
+        var d = ParseText(Delivery("", "<ShortestPossibleCycle>P999999999D</ShortestPossibleCycle>"));
+
+        Assert.Null(d.ShortestPossibleCycle);
+    }
+
+    [Fact]
     public void Self_closing_activity_is_skipped_without_derailing_the_reader()
     {
         var d = ParseText(Delivery("<VehicleActivity/>" + Activity()));

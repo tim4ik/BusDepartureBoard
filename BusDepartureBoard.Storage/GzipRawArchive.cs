@@ -33,6 +33,7 @@ public sealed class GzipRawArchive(IOptions<ArchiveOptions> options) : IRawArchi
             var root = options.Value.Directory;
             var file = FilePath(root, hour);
             System.IO.Directory.CreateDirectory(Path.GetDirectoryName(file)!);
+            RepairTail(file);
 
             // One write of one complete gzip member, opened and closed each time.
             await using (var fs = new FileStream(file, FileMode.Append, FileAccess.Write, FileShare.Read,
@@ -133,6 +134,114 @@ public sealed class GzipRawArchive(IOptions<ArchiveOptions> options) : IRawArchi
         }
 
         return output.ToArray();
+    }
+
+    private static void RepairTail(string file)
+    {
+        if (!File.Exists(file))
+        {
+            return;
+        }
+
+        var bytes = File.ReadAllBytes(file);
+        if (bytes.Length == 0)
+        {
+            return;
+        }
+
+        var starts = new List<int>();
+        for (var i = 0; i <= bytes.Length - 3; i++)
+        {
+            if (bytes[i] == 0x1f && bytes[i + 1] == 0x8b && bytes[i + 2] == 8)
+            {
+                starts.Add(i);
+            }
+        }
+
+        if (starts.Count == 0 || starts[0] != 0)
+        {
+            File.Delete(file);
+            return;
+        }
+
+        var validEnd = 0;
+        var offset = 0;
+        while (offset < bytes.Length)
+        {
+            var ends = starts.Where(s => s > offset)
+                .Concat([bytes.Length])
+                .Distinct()
+                .OrderBy(s => s)
+                .ToArray();
+            var end = Array.Find(ends, candidate =>
+                TryReadCompleteMember(bytes, offset, candidate - offset));
+
+            if (end == 0)
+            {
+                if (offset == 0)
+                {
+                    var tailStart = Math.Max(1, bytes.Length - (8 * 1024 * 1024));
+                    for (var candidate = bytes.Length - 1; candidate >= tailStart; candidate--)
+                    {
+                        if (TryReadCompleteMember(bytes, 0, candidate))
+                        {
+                            validEnd = candidate;
+                            break;
+                        }
+                    }
+                }
+                break;
+            }
+
+            validEnd = end;
+            offset = end;
+        }
+
+        if (validEnd == 0)
+        {
+            // No complete gzip member can be retained.
+            File.Delete(file);
+        }
+        else if (validEnd < bytes.Length)
+        {
+            // Last complete member is before a damaged tail or trailing garbage.
+            using var fs = new FileStream(file, FileMode.Open, FileAccess.Write, FileShare.Read);
+            fs.SetLength(validEnd);
+        }
+    }
+
+    private static bool TryReadCompleteMember(byte[] bytes, int offset, int length)
+    {
+        if (offset != 0 && !bytes.AsSpan(offset, Math.Min(3, length)).StartsWith([0x1f, 0x8b, 8]))
+        {
+            return false;
+        }
+
+        try
+        {
+            using var compressed = new MemoryStream(bytes, offset, length, writable: false);
+            using var gz = new GZipStream(compressed, CompressionMode.Decompress);
+            using var output = new MemoryStream();
+            gz.CopyTo(output);
+            if (compressed.Position != length)
+            {
+                return false;
+            }
+
+            var record = output.GetBuffer().AsSpan(0, (int)output.Length);
+            if (record.Length < HeaderSize)
+            {
+                return false;
+            }
+
+            var bodyLength = BinaryPrimitives.ReadInt32LittleEndian(record.Slice(sizeof(long)));
+            return bodyLength >= 0 && bodyLength <= MaxBodyBytes
+                && record.Length == HeaderSize + bodyLength;
+        }
+        catch (Exception ex) when (ex is EndOfStreamException or InvalidDataException or IOException)
+        {
+            return false;
+        }
     }
 
     private static string FilePath(string root, DateTimeOffset hour) =>

@@ -107,9 +107,10 @@ public sealed class GzipRawArchiveTests : IDisposable
         var bytes = await File.ReadAllBytesAsync(file);
         await File.AppendAllTextAsync(file, "garbage"); // not a gzip member
 
+        await _archive.AppendAsync(T(23, 10, 0, 30), B("second"));
         var all = await ReadAll(T(23, 0), T(24, 0));
 
-        Assert.Equal(["first"], all.Select(r => r.Body));
+        Assert.Equal(["first", "second"], all.Select(r => r.Body));
         Assert.True(bytes.Length > 0);
     }
 

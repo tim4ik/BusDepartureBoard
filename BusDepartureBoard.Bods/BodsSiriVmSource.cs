@@ -24,6 +24,7 @@ public sealed class BodsSiriVmSource(
     ILogger<BodsSiriVmSource> log) : IPositionSource
 {
     public static readonly TimeSpan MaxBackoff = TimeSpan.FromMinutes(2);
+    private const int MaxResponseBytes = 64 * 1024 * 1024;
     private static readonly TimeSpan SummaryEvery = TimeSpan.FromMinutes(1);
 
     private readonly Dictionary<string, int> _operatorPings = [];
@@ -127,7 +128,25 @@ public sealed class BodsSiriVmSource(
                 return failed;
             }
 
-            body = await response.Content.ReadAsByteArrayAsync(ct).ConfigureAwait(false);
+            if (response.Content.Headers.ContentLength is > MaxResponseBytes)
+            {
+                throw new InvalidOperationException("BODS response is larger than the 64 MiB limit.");
+            }
+
+            await using var input = await response.Content.ReadAsStreamAsync(ct).ConfigureAwait(false);
+            using var output = new MemoryStream();
+            var buffer = new byte[81920];
+            int read;
+            while ((read = await input.ReadAsync(buffer.AsMemory(), ct).ConfigureAwait(false)) != 0)
+            {
+                if (output.Length + read > MaxResponseBytes)
+                {
+                    throw new InvalidOperationException("BODS response is larger than the 64 MiB limit.");
+                }
+
+                await output.WriteAsync(buffer.AsMemory(0, read), ct).ConfigureAwait(false);
+            }
+            body = output.ToArray();
         }
         catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested)
         {

@@ -262,7 +262,7 @@ public static class SiriVmParser
         {
             return Clean(s) is { } v ? XmlConvert.ToTimeSpan(v) : null;
         }
-        catch (FormatException)
+        catch (Exception ex) when (ex is FormatException or OverflowException)
         {
             return null;
         }
