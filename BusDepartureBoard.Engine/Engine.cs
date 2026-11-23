@@ -34,7 +34,8 @@ public sealed class Engine(Network network, ITripMatcher matcher, IEtaPredictor 
         var snapshot = new DepartureSnapshot(
             ++_generation,
             now,
-            FeedLag: now - batch.FetchedAt,
+            // Lag of the data itself: when we fetched minus the newest position it contains.
+            FeedLag: batch.Pings.Count == 0 ? null : batch.FetchedAt - batch.Pings.Max(p => p.RecordedAt),
             DeparturesByStop: new Dictionary<string, IReadOnlyList<Departure>>(),
             Vehicles: []);
 

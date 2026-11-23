@@ -364,3 +364,7 @@ FodyWeavers.xsd
 # Local runtime data (raw feed archive, passages, replay output)
 data/
 /Bus ETA Service — Architecture.md
+/avl.39de0bf8fd5c.yml
+/Block 1 — Poller, Parser and Raw Archive.md
+/timetables.3475d710df23.yml
+/Block 2 — Feed Field Audit.md

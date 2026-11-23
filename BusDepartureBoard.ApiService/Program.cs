@@ -5,6 +5,8 @@ using BusDepartureBoard.Bods;
 using BusDepartureBoard.Domain;
 using BusDepartureBoard.Engine;
 using BusDepartureBoard.Storage;
+using Microsoft.Extensions.Options;
+using System.Net;
 
 var builder = WebApplication.CreateBuilder(args);
 
@@ -32,10 +34,23 @@ builder.Services.AddSingleton<IEtaPredictor, ScheduleDelayPredictor>();
 builder.Services.AddSingleton<IRawArchive, GzipRawArchive>();
 builder.Services.AddSingleton<SqliteDatabase>();
 builder.Services.AddSingleton<IPassageSink, SqlitePassageSink>();
-builder.Services.AddHttpClient<IPositionSource, BodsSiriVmSource>(client =>
-    client.BaseAddress = new Uri("https://data.bus-data.dft.gov.uk/")) // TODO: confirm host when implementing block 1.
+// RemoveAllResilienceHandlers is marked experimental (EXTEXP0001) but is the supported way to opt one client out of the defaults.
+#pragma warning disable EXTEXP0001
+builder.Services.AddSingleton<FeedStatus>();
+builder.Services.AddHttpClient<IPositionSource, BodsSiriVmSource>((sp, client) =>
+    {
+        client.BaseAddress = new Uri(sp.GetRequiredService<IOptions<BodsOptions>>().Value.BaseUrl);
+        client.Timeout = TimeSpan.FromSeconds(30);
+    })
+    .ConfigurePrimaryHttpMessageHandler(() => new SocketsHttpHandler
+    {
+        AutomaticDecompression = DecompressionMethods.GZip | DecompressionMethods.Deflate | DecompressionMethods.Brotli,
+    })
     // BODS takes the key as a query parameter, so never log request URLs. Also check OpenTelemetry's url.full redaction.
-    .RemoveAllLoggers();
+    .RemoveAllLoggers()
+    // The poller repeats every few seconds anyway, so the next tick is the retry: no retries or circuit breaker here.
+    .RemoveAllResilienceHandlers();
+#pragma warning restore EXTEXP0001
 
 // Published state: one reference each, swapped by the engine and read lock-free by API handlers.
 builder.Services.AddSingleton<SnapshotHolder>();
