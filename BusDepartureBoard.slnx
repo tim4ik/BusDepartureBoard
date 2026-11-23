@@ -1,0 +1,6 @@
+<Solution>
+  <Project Path="BusDepartureBoard.ApiService/BusDepartureBoard.ApiService.csproj" />
+  <Project Path="BusDepartureBoard.AppHost/BusDepartureBoard.AppHost.csproj" />
+  <Project Path="BusDepartureBoard.ServiceDefaults/BusDepartureBoard.ServiceDefaults.csproj" />
+  <Project Path="BusDepartureBoard.Web/BusDepartureBoard.Web.csproj" />
+</Solution>
