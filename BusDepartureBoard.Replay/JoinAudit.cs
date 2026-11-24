@@ -23,7 +23,7 @@ internal static class JoinAudit
             return 2;
         }
 
-        var (scope, zone) = ScopeConfig.Load(options.ConfigPath);
+        var (scope, zone, _) = ScopeConfig.Load(options.ConfigPath);
         var pings = await ReadPingsAsync(options.Source, options.Date, zone).ConfigureAwait(false);
         if (pings.Count == 0)
         {

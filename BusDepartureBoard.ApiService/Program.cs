@@ -28,6 +28,8 @@ builder.Services.AddSingleton(TimeZoneInfo.FindSystemTimeZoneById(
 
 // Seams: swap implementations here (Kalman predictor, another database, more operators) without touching other boxes.
 builder.Services.AddSingleton<INetworkProvider, BodsGtfsProvider>();
+builder.Services.AddSingleton(
+    builder.Configuration.GetSection(TrackingOptions.Section).Get<TrackingOptions>() ?? new TrackingOptions());
 builder.Services.AddSingleton<ITripMatcher, LineOriginTimeMatcher>();
 builder.Services.AddSingleton<IEtaPredictor, ScheduleDelayPredictor>();
 builder.Services.AddSingleton<IRawArchive, GzipRawArchive>();

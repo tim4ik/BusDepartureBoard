@@ -25,4 +25,12 @@ public sealed record DepartureSnapshot(
 }
 
 /// <summary>A live vehicle for the map, with its match state.</summary>
-public sealed record VehicleView(VehicleId Vehicle, double Lat, double Lon, double? Bearing, string? Line, TrackState State);
+public sealed record VehicleView(
+    VehicleId Vehicle,
+    double Lat,
+    double Lon,
+    double? Bearing,
+    string? Line,
+    TrackState State,
+    string? TripId = null,
+    double? DistanceAlongMeters = null);

@@ -27,7 +27,14 @@ public sealed record VehicleFeatureDto(string Type, PointDto Geometry, VehiclePr
 /// <summary>A GeoJSON point: <c>[lon, lat]</c>.</summary>
 public sealed record PointDto(string Type, double[] Coordinates);
 
-public sealed record VehiclePropertiesDto(string Operator, string Vehicle, string? Line, double? Bearing, string State);
+public sealed record VehiclePropertiesDto(
+    string Operator,
+    string Vehicle,
+    string? Line,
+    double? Bearing,
+    string State,
+    string? TripId,
+    double? DistanceAlong);
 
 public sealed record FeedHealthDto(
     DateTimeOffset? LastFetch,
@@ -36,12 +43,16 @@ public sealed record FeedHealthDto(
     string? LastError,
     int ConsecutiveFailures);
 
+/// <summary>One operator's vehicles in the snapshot and how many of them are matched to a trip.</summary>
+public sealed record OperatorHealthDto(int Vehicles, int Matched);
+
 public sealed record HealthDto(
     long Generation,
     DateTimeOffset? LastTick,
     double? FeedLagSeconds,
     int Vehicles,
     double? MatchedRatio,
+    IReadOnlyDictionary<string, OperatorHealthDto> ByOperator,
     FeedHealthDto Feed,
     string? NetworkVersion,
     DateOnly? NetworkServiceDate,

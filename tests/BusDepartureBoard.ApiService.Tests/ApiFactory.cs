@@ -118,7 +118,7 @@ internal static class Fixtures
         return new DepartureSnapshot(
             3, ApiFactory.Now, TimeSpan.FromSeconds(7),
             new Dictionary<string, IReadOnlyList<Departure>> { [Rougier] = [late, departure] },
-            [new VehicleView(new VehicleId("FYOR", "v1"), 53.9585, -1.0880, 90, "6", TrackState.Matched),
+            [new VehicleView(new VehicleId("FYOR", "v1"), 53.9585, -1.0880, 90, "6", TrackState.Matched, "bods:t1", 1234.5),
              new VehicleView(new VehicleId("EYMS", "v2"), 53.50, -1.00, null, null, TrackState.Unmatched)]);
     }
 }

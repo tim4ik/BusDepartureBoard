@@ -112,9 +112,145 @@ public static class Polylines
         throw new UnreachableException();
     }
 
+    /// <summary>
+    /// Projects a point onto the line, looking only at segments that overlap
+    /// <c>[<paramref name="minAlongMeters"/>, <paramref name="maxAlongMeters"/>]</c>. With a <paramref name="bearingDegrees"/>
+    /// (clockwise from north) segments whose heading differs by more than <paramref name="bearingToleranceDegrees"/> are
+    /// skipped; a null bearing means the vehicle is stopped, so the check is skipped rather than failing. Among the
+    /// remaining segments the nearest wins, and where a loop passes the same place twice the earliest one within
+    /// <paramref name="toleranceMeters"/> of it. The distance along is clamped into the window. Null when no segment
+    /// qualifies. Allocation-free.
+    /// </summary>
+    public static PolylineProjection? ProjectWindow(
+        IReadOnlyList<(double Lat, double Lon)> line,
+        double[] cumulative,
+        double lat,
+        double lon,
+        double minAlongMeters,
+        double maxAlongMeters,
+        double? bearingDegrees = null,
+        double toleranceMeters = 15,
+        double bearingToleranceDegrees = 90)
+    {
+        if (line.Count < 2 || maxAlongMeters < minAlongMeters)
+        {
+            return null;
+        }
+
+        var cosLat = Math.Cos(lat * Math.PI / 180.0);
+        var nearest = double.PositiveInfinity;
+        for (var i = 0; i < line.Count - 1; i++)
+        {
+            if (!Eligible(line, cumulative, i, minAlongMeters, maxAlongMeters, bearingDegrees, bearingToleranceDegrees, cosLat))
+            {
+                continue;
+            }
+
+            nearest = Math.Min(nearest, InWindow(line, cumulative, i, lat, lon, cosLat, minAlongMeters, maxAlongMeters).OffsetMeters);
+        }
+
+        if (double.IsPositiveInfinity(nearest))
+        {
+            return null;
+        }
+
+        var limit = nearest + toleranceMeters;
+        for (var i = 0; i < line.Count - 1; i++)
+        {
+            if (!Eligible(line, cumulative, i, minAlongMeters, maxAlongMeters, bearingDegrees, bearingToleranceDegrees, cosLat))
+            {
+                continue;
+            }
+
+            var candidate = InWindow(line, cumulative, i, lat, lon, cosLat, minAlongMeters, maxAlongMeters);
+            if (candidate.OffsetMeters <= limit)
+            {
+                return candidate;
+            }
+        }
+
+        throw new UnreachableException(); // the segment that set `nearest` always passes the test above
+    }
+
+    /// <summary>Projection onto only the part of the segment that lies inside the window, so the offset is a real distance to it.</summary>
+    private static PolylineProjection InWindow(
+        IReadOnlyList<(double Lat, double Lon)> line, double[] cumulative, int segment, double lat, double lon, double cosLat,
+        double minAlong, double maxAlong)
+    {
+        var length = cumulative[segment + 1] - cumulative[segment];
+        var lowT = length <= 0 ? 0 : Math.Clamp((minAlong - cumulative[segment]) / length, 0, 1);
+        var highT = length <= 0 ? 1 : Math.Clamp((maxAlong - cumulative[segment]) / length, 0, 1);
+        return ProjectOntoSegment(line, cumulative, segment, lat, lon, cosLat, lowT, highT);
+    }
+
+    private static bool Eligible(
+        IReadOnlyList<(double Lat, double Lon)> line, double[] cumulative, int segment,
+        double minAlong, double maxAlong, double? bearing, double bearingTolerance, double cosLat)
+    {
+        if (cumulative[segment + 1] < minAlong || cumulative[segment] > maxAlong)
+        {
+            return false;
+        }
+
+        if (bearing is not { } b)
+        {
+            return true;
+        }
+
+        var dx = (line[segment + 1].Lon - line[segment].Lon) * cosLat;
+        var dy = line[segment + 1].Lat - line[segment].Lat;
+        if (dx == 0 && dy == 0)
+        {
+            return true; // a zero-length segment has no heading
+        }
+
+        var heading = Math.Atan2(dx, dy) * 180.0 / Math.PI;
+        var difference = Math.Abs((heading - b + 540.0) % 360.0 - 180.0);
+        return difference <= bearingTolerance;
+    }
+
+    /// <summary>The point <paramref name="alongMeters"/> from the start of the line, clamped to its ends.</summary>
+    public static (double Lat, double Lon) PointAt(
+        IReadOnlyList<(double Lat, double Lon)> line, double[] cumulative, double alongMeters)
+    {
+        if (line.Count == 0)
+        {
+            throw new ArgumentException("A polyline needs at least one point.", nameof(line));
+        }
+
+        if (line.Count == 1 || alongMeters <= 0)
+        {
+            return line[0];
+        }
+
+        if (alongMeters >= cumulative[^1])
+        {
+            return line[^1];
+        }
+
+        int lo = 0, hi = line.Count - 1; // cumulative[lo] <= along < cumulative[hi]
+        while (hi - lo > 1)
+        {
+            var mid = (lo + hi) >>> 1;
+            if (cumulative[mid] <= alongMeters)
+            {
+                lo = mid;
+            }
+            else
+            {
+                hi = mid;
+            }
+        }
+
+        var length = cumulative[hi] - cumulative[lo];
+        var t = length <= 0 ? 0 : (alongMeters - cumulative[lo]) / length;
+        return (line[lo].Lat + t * (line[hi].Lat - line[lo].Lat), line[lo].Lon + t * (line[hi].Lon - line[lo].Lon));
+    }
+
     /// <summary>Projection onto one segment, in a local frame centred on the point so the point is the origin.</summary>
     private static PolylineProjection ProjectOntoSegment(
-        IReadOnlyList<(double Lat, double Lon)> line, double[] cumulative, int segment, double lat, double lon, double cosLat)
+        IReadOnlyList<(double Lat, double Lon)> line, double[] cumulative, int segment, double lat, double lon, double cosLat,
+        double lowT = 0, double highT = 1)
     {
         var ax = (line[segment].Lon - lon) * cosLat * MetersPerDegree;
         var ay = (line[segment].Lat - lat) * MetersPerDegree;
@@ -123,7 +259,7 @@ public static class Polylines
         var dx = bx - ax;
         var dy = by - ay;
         var lengthSquared = dx * dx + dy * dy;
-        var t = lengthSquared <= 0 ? 0 : Math.Clamp(-(ax * dx + ay * dy) / lengthSquared, 0, 1);
+        var t = lengthSquared <= 0 ? 0 : Math.Clamp(-(ax * dx + ay * dy) / lengthSquared, lowT, highT);
         var px = ax + t * dx;
         var py = ay + t * dy;
         var along = cumulative[segment] + t * (cumulative[segment + 1] - cumulative[segment]);
@@ -136,9 +272,15 @@ public static class Polylines
     /// </summary>
     public static double[] StopDistances(
         IReadOnlyList<(double Lat, double Lon)> line,
+        IReadOnlyList<(double Lat, double Lon)> stops) =>
+        StopDistances(line, CumulativeMeters(line), stops);
+
+    /// <summary>As above, for a caller that already holds the line's cumulative distances.</summary>
+    public static double[] StopDistances(
+        IReadOnlyList<(double Lat, double Lon)> line,
+        double[] cumulative,
         IReadOnlyList<(double Lat, double Lon)> stops)
     {
-        var cumulative = CumulativeMeters(line);
         var distances = new double[stops.Count];
         var previous = 0.0;
         for (var i = 0; i < stops.Count; i++)

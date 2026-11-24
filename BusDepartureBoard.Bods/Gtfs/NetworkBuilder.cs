@@ -49,6 +49,7 @@ internal static class NetworkBuilder
             Trips = indexes.Trips,
             ScheduleByStop = indexes.SortedSchedule(),
             TripsByOrigin = indexes.Origins.ToDictionary(kv => kv.Key, kv => (IReadOnlyList<TripRef>)kv.Value),
+            TripsByLineDeparture = indexes.LineDepartures.ToDictionary(kv => kv.Key, kv => (IReadOnlyList<TripRef>)kv.Value),
         };
     }
 
@@ -91,7 +92,9 @@ internal static class NetworkBuilder
         var stopPoints = stopIds.Select(s => (feed.Stops[s].Lat, feed.Stops[s].Lon)).ToArray();
         // No shape: straight lines between stops. Stop distances then fall out as the running length.
         IReadOnlyList<(double Lat, double Lon)> polyline = shape ?? stopPoints;
-        var pattern = new Pattern(patternId, stopIds, polyline, Polylines.StopDistances(polyline, stopPoints));
+        var cumulative = Polylines.CumulativeMeters(polyline);
+        var pattern = new Pattern(
+            patternId, stopIds, polyline, Polylines.StopDistances(polyline, cumulative, stopPoints), cumulative);
         patterns[patternId] = pattern;
         return pattern;
     }
@@ -104,6 +107,7 @@ internal static class NetworkBuilder
 
         public Dictionary<TripRef, Trip> Trips { get; } = [];
         public Dictionary<OriginKey, List<TripRef>> Origins { get; } = [];
+        public Dictionary<LineDepartureKey, List<TripRef>> LineDepartures { get; } = [];
 
         public void Add(BuiltTrip built, DateOnly date, DateTimeOffset midnight)
         {
@@ -124,14 +128,22 @@ internal static class NetworkBuilder
 
             AddDepartures(trip, midnight);
 
-            var originKey = new OriginKey(trip.Operator, trip.Line, built.Times[0].StopAtcoCode,
-                midnight.AddSeconds(built.FirstDepartureSeconds));
+            var departure = midnight.AddSeconds(built.FirstDepartureSeconds);
+            var originKey = new OriginKey(trip.Operator, trip.Line, built.Times[0].StopAtcoCode, departure);
             if (!Origins.TryGetValue(originKey, out var refs))
             {
                 Origins[originKey] = refs = [];
             }
 
             refs.Add(tripRef);
+
+            var lineKey = new LineDepartureKey(trip.Operator, trip.Line, departure);
+            if (!LineDepartures.TryGetValue(lineKey, out var byLine))
+            {
+                LineDepartures[lineKey] = byLine = [];
+            }
+
+            byLine.Add(tripRef);
         }
 
         private void AddDepartures(Trip trip, DateTimeOffset midnight)

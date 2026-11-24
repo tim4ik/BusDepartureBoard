@@ -20,7 +20,8 @@ internal static class VehicleEndpoints
             "Feature",
             new PointDto("Point", [v.Lon, v.Lat]),
             new VehiclePropertiesDto(
-                v.Vehicle.Operator, v.Vehicle.VehicleRef, v.Line, v.Bearing, v.State.ToString().ToLowerInvariant())));
+                v.Vehicle.Operator, v.Vehicle.VehicleRef, v.Line, v.Bearing, v.State.ToString().ToLowerInvariant(),
+                v.TripId, v.DistanceAlongMeters)));
         return Results.Ok(new VehicleCollectionDto("FeatureCollection", features));
     }
 }
