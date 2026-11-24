@@ -15,18 +15,31 @@ public sealed record TrackStep(VehicleId Vehicle, VehiclePing Ping, TripRef Trip
 /// Owns all mutable state. Single consumer: callers must invoke <see cref="Apply"/> from one thread at a time, so the
 /// hot path needs no locks. No I/O and no clock reads: time arrives as an argument.
 /// </summary>
-public sealed class Engine(
+public sealed partial class Engine(
     Network network,
     ITripMatcher matcher,
     IEtaPredictor predictor,
     TrackingOptions? trackingOptions = null,
-    TimeZoneInfo? zone = null)
+    TimeZoneInfo? zone = null,
+    PredictionOptions? predictionOptions = null)
 {
     private readonly TrackingOptions _options = trackingOptions ?? new TrackingOptions();
+    private readonly PredictionOptions _prediction = predictionOptions ?? new PredictionOptions();
     private readonly TimeZoneInfo _zone = zone ?? TimeZoneInfo.FindSystemTimeZoneById("Europe/London");
     private readonly Dictionary<VehicleId, VehicleTrack> _tracks = [];
     private readonly Dictionary<TripRef, VehicleId> _holders = [];
+
+    // The furthest distance a vehicle really advanced on a trip before letting go of it (the current holder's progress is
+    // read from its track). Stops behind it stay off the trip's board, even after its bus is lost or another vehicle takes
+    // the trip over. A track let go of for running off the route keeps nothing: it is likelier a wrong match than a bus
+    // that passed those stops.
+    private readonly Dictionary<TripRef, (string PatternId, double Distance)> _furthest = [];
+
+    // The next trips inferred last tick, so the tick that ends one can say how it ended.
+    private Dictionary<VehicleId, Inference> _inferences = [];
     private long _generation;
+
+    private sealed record Inference(TripRef From, TripRef Next);
 
     public Network Network { get; private set; } = network;
 
@@ -41,31 +54,38 @@ public sealed class Engine(
     {
         Network = network;
         _holders.Clear();
+        _furthest.Clear();
+        _inferences.Clear();
         foreach (var track in _tracks.Values)
         {
-            Release(track);
+            Release(track, keepProgress: false); // the old network's trips
+            track.TerminusArrival = null;
             track.State = TrackState.Unmatched;
         }
     }
 
     public TickResult Apply(PingBatch batch, DateTimeOffset now)
     {
-        _ = predictor; // Block 5 calls the predictor for every in-service trip and builds the per-stop departures.
-
         var passages = new List<StopPassage>();
         var stats = new MatchStats();
 
         Ingest(batch, now, passages, stats);
         AgeTracks(now);
-        var vehicles = BuildViews(stats);
+
+        // 5. Predict every matched trip, 6. build the boards.
+        var live = PredictLiveTrips(now, stats);
+        var inferred = InferNextTrips(now, live.Trips, stats);
+        var (departures, liveTrips) = BuildBoards(now, live, inferred, stats);
+        var vehicles = BuildViews(stats, live.Delays);
 
         var snapshot = new DepartureSnapshot(
             ++_generation,
             now,
             // Lag of the data itself: when we fetched minus the newest position it contains.
             FeedLag: batch.Pings.Count == 0 ? null : batch.FetchedAt - batch.Pings.Max(p => p.RecordedAt),
-            DeparturesByStop: new Dictionary<string, IReadOnlyList<Departure>>(),
-            Vehicles: vehicles);
+            DeparturesByStop: departures,
+            Vehicles: vehicles,
+            LiveTrips: liveTrips);
 
         return new TickResult(snapshot, passages, stats);
     }
@@ -115,6 +135,11 @@ public sealed class Engine(
     private void Process(VehicleTrack track, VehiclePing ping, OperatorStats op, List<StopPassage> passages)
     {
         track.LastPing = ping;
+        if (track.TerminusArrival is { } waiting && !NearTerminus(waiting, ping))
+        {
+            track.TerminusArrival = null; // it drove off
+        }
+
         if (track.State == TrackState.Stale)
         {
             // A ping on a stale track resumes it on the same trip.
@@ -170,8 +195,10 @@ public sealed class Engine(
                 {
                     Claim(track, tripRef, pattern, key);
                     track.DistanceAlongPattern = step.DistanceAlongMeters;
+                    track.AdvancedMeters = resumed?.DistanceAlongPattern ?? 0;
                     track.LastProjectedAt = ping.RecordedAt;
                     track.ConsecutiveOffRoute = step.OffsetMeters > _options.OffRouteMeters ? 1 : 0;
+                    NoteTerminus(track, pattern, ping, before: null);
                     StepObserver?.Invoke(new TrackStep(track.Vehicle, ping, tripRef, pattern, step));
                     // The stops before the seed were not observed, so there are no passages here.
                 }
@@ -206,8 +233,10 @@ public sealed class Engine(
             case ProgressKind.Advanced:
                 EmitPassages(track, trip, pattern, ping, before, step.DistanceAlongMeters, op, passages);
                 track.DistanceAlongPattern = step.DistanceAlongMeters;
+                track.AdvancedMeters = step.DistanceAlongMeters;
                 track.LastProjectedAt = ping.RecordedAt;
                 track.ConsecutiveOffRoute = 0;
+                NoteTerminus(track, pattern, ping, before);
                 break;
 
             case ProgressKind.Held:
@@ -245,7 +274,7 @@ public sealed class Engine(
         if (++track.ConsecutiveOffRoute >= _options.OffRoutePingsToUnmatch)
         {
             op.Unmatches++;
-            Release(track);
+            Release(track, keepProgress: false);
             track.Released = track.Released is { } released ? released with { OffRoute = true } : null;
             track.State = TrackState.OffRoute;
         }
@@ -274,7 +303,8 @@ public sealed class Engine(
                 track.Vehicle,
                 pattern.StopAtcoCodes[i],
                 startedAt + elapsed * share,
-                Interpolated: !observed));
+                Interpolated: !observed,
+                StopIndex: i));
             op.Passages++;
         }
     }
@@ -315,7 +345,7 @@ public sealed class Engine(
     }
 
     // Snapshot: one view per track that is not lost. Also the vehicle counts the match rate is made of.
-    private List<VehicleView> BuildViews(MatchStats stats)
+    private List<VehicleView> BuildViews(MatchStats stats, Dictionary<VehicleId, double> delays)
     {
         var views = new List<VehicleView>(_tracks.Count);
         foreach (var track in _tracks.Values)
@@ -328,7 +358,8 @@ public sealed class Engine(
             var ping = track.LastPing!;
             views.Add(new VehicleView(
                 track.Vehicle, ping.Lat, ping.Lon, ping.Bearing, ping.Line, track.State,
-                track.Trip?.TripId, track.Trip is null ? null : track.DistanceAlongPattern));
+                track.Trip?.TripId, track.Trip is null ? null : track.DistanceAlongPattern,
+                delays.TryGetValue(track.Vehicle, out var delay) ? delay : null));
 
             var op = stats.For(track.Vehicle.Operator);
             op.Vehicles++;
@@ -377,10 +408,16 @@ public sealed class Engine(
 
     /// <summary>
     /// Lets go of the trip and everything tracked along it, remembering how far it got (see <see cref="VehicleTrack.Released"/>).
-    /// The caller sets the state that follows.
+    /// With <paramref name="keepProgress"/> the stops it really passed stay off the trip's board. The caller sets the state
+    /// that follows.
     /// </summary>
-    private void Release(VehicleTrack track)
+    private void Release(VehicleTrack track, bool keepProgress = true)
     {
+        if (keepProgress)
+        {
+            KeepFurthest(track);
+        }
+
         if (track.Trip is { } trip)
         {
             if (_holders.TryGetValue(trip, out var holder) && holder == track.Vehicle)
@@ -390,7 +427,8 @@ public sealed class Engine(
 
             if (track.PatternId is { } patternId)
             {
-                track.Released = new ReleasedTrip(trip, patternId, track.DistanceAlongPattern, OffRoute: false);
+                // The floor is what the trip really advanced to: a seed was only a guess and must not hold a match back.
+                track.Released = new ReleasedTrip(trip, patternId, track.AdvancedMeters, OffRoute: false);
             }
         }
 
@@ -398,6 +436,8 @@ public sealed class Engine(
         track.PatternId = null;
         track.MatchedKey = null;
         track.DistanceAlongPattern = 0;
+        track.AdvancedMeters = 0;
+        track.DelayImplausible = false;
         track.LastProjectedAt = null;
         track.ConsecutiveOffRoute = 0;
     }

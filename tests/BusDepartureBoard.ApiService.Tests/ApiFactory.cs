@@ -94,8 +94,8 @@ internal static class Fixtures
             SourceFileDate = new DateOnly(2026, 11, 23),
             Stops = new Dictionary<string, Stop>
             {
-                [Rougier] = new(Rougier, "Rougier Street", 53.9590, -1.0850),
-                [Station] = new(Station, "York Station", 53.9580, -1.0930),
+                [Rougier] = new(Rougier, "Rougier Street", 53.9590, -1.0850, "Stop RA", "Rougier Street", "NE", "York"),
+                [Station] = new(Station, "York Station", 53.9580, -1.0930, "Stop RE", "Station Road", "N", "York"),
                 [OutOfBox] = new(OutOfBox, "Leeds Origin", 53.80, -1.50),
             },
             ScopeStops = new HashSet<string> { Rougier, Station },
@@ -112,13 +112,25 @@ internal static class Fixtures
     public static DepartureSnapshot Snapshot()
     {
         var scheduled = new DateTimeOffset(2026, 11, 23, 8, 20, 0, TimeSpan.Zero);
-        var departure = new Departure("bods:t1", "FYOR", "6", "City Centre", scheduled, scheduled.AddMinutes(2),
+        var departure = new Departure("bods:t1", "FYOR", "6", "City Centre", scheduled, scheduled.AddMinutes(3),
             EtaSource.Live, 12, null);
         var late = departure with { TripId = "bods:t2", Scheduled = scheduled.AddHours(2), Expected = scheduled.AddHours(2), Source = EtaSource.Schedule };
         return new DepartureSnapshot(
             3, ApiFactory.Now, TimeSpan.FromSeconds(7),
-            new Dictionary<string, IReadOnlyList<Departure>> { [Rougier] = [late, departure] },
-            [new VehicleView(new VehicleId("FYOR", "v1"), 53.9585, -1.0880, 90, "6", TrackState.Matched, "bods:t1", 1234.5),
-             new VehicleView(new VehicleId("EYMS", "v2"), 53.50, -1.00, null, null, TrackState.Unmatched)]);
+            new Dictionary<string, IReadOnlyList<Departure>>
+            {
+                [Rougier] = [late, departure],
+                // At Station: a bus 1 minute late, one exactly 2 minutes late (inferred), one 1 minute early.
+                [Station] =
+                [
+                    departure with { TripId = "bods:slight", Expected = scheduled.AddMinutes(1) },
+                    departure with { TripId = "bods:edge", Expected = scheduled.AddMinutes(2), Source = EtaSource.Inferred },
+                    departure with { TripId = "bods:early", Expected = scheduled.AddMinutes(-1) },
+                    departure with { TripId = "bods:booked", Expected = scheduled, Source = EtaSource.Schedule },
+                ],
+            },
+            [new VehicleView(new VehicleId("FYOR", "v1"), 53.9585, -1.0880, 90, "6", TrackState.Matched, "bods:t1", 1234.5, 95.5),
+             new VehicleView(new VehicleId("EYMS", "v2"), 53.50, -1.00, null, null, TrackState.Unmatched)],
+            LiveTrips: 1);
     }
 }

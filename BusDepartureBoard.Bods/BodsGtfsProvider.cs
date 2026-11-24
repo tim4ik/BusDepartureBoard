@@ -1,4 +1,5 @@
 using BusDepartureBoard.Bods.Gtfs;
+using BusDepartureBoard.Bods.Naptan;
 using BusDepartureBoard.Domain;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
@@ -14,8 +15,24 @@ public sealed class BodsGtfsProvider(
     GtfsCache cache,
     IOptions<ScopeOptions> scope,
     TimeZoneInfo zone,
-    ILogger<BodsGtfsProvider> log) : INetworkProvider
+    ILogger<BodsGtfsProvider> log,
+    NaptanCache? naptan = null) : INetworkProvider
 {
+    /// <summary>
+    /// Adds NaPTAN's indicator, street, bearing and locality to the stops, so that stops sharing a name can be told apart.
+    /// The areas to ask for come from the scope stops' ATCO codes. Never fails the load: with no NaPTAN the network is as it was.
+    /// </summary>
+    private async Task<Network> AddStopDetailAsync(Network network, CancellationToken ct)
+    {
+        if (naptan is null)
+        {
+            return network;
+        }
+
+        var detail = await naptan.LoadAsync(NaptanStops.AreaCodes(network.ScopeStops), ct).ConfigureAwait(false);
+        return NaptanStops.Apply(network, detail);
+    }
+
     public async Task<Network> LoadAsync(DateOnly serviceDate, CancellationToken ct)
     {
         var path = await cache.EnsureAsync(ct).ConfigureAwait(false);
@@ -28,8 +45,9 @@ public sealed class BodsGtfsProvider(
         try
         {
             // The parse is CPU-bound and takes seconds: keep it off the caller's thread.
-            return await Task.Run(() => GtfsNetworkLoader.Load(path, serviceDate, scope.Value, zone, log, ct), ct)
+            var network = await Task.Run(() => GtfsNetworkLoader.Load(path, serviceDate, scope.Value, zone, log, ct), ct)
                 .ConfigureAwait(false);
+            return await AddStopDetailAsync(network, ct).ConfigureAwait(false);
         }
         catch (Exception ex) when (ex is InvalidDataException or IOException or FormatException)
         {

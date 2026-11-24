@@ -43,9 +43,22 @@ public static class ProgressTracker
     {
         var end = pattern.Cumulative[^1];
         var scheduled = ScheduledDistance(trip, pattern, ping.RecordedAt, zone);
-        var near = Polylines.ProjectWindow(
-            pattern.Polyline, pattern.Cumulative, ping.Lat, ping.Lon,
-            Math.Max(minAlongMeters, scheduled - options.SeedWindowMeters), scheduled + options.SeedWindowMeters);
+        var from = Math.Max(minAlongMeters, scheduled - options.SeedWindowMeters);
+        var to = scheduled + options.SeedWindowMeters;
+        // The ping's bearing settles which leg of a route that doubles back the bus is on, as it does for Advance. A bus
+        // standing still often reports a bearing that fits no segment, so without it is the fallback. That includes a
+        // bearing that only fits a segment off the route: the nearest segment in that direction can be hundreds of metres
+        // away while the bus stands on the route, and the whole-line search below would ignore the timetable.
+        var near = ping.Bearing is null
+            ? null
+            : Polylines.ProjectWindow(
+                pattern.Polyline, pattern.Cumulative, ping.Lat, ping.Lon, from, to, ping.Bearing,
+                bearingToleranceDegrees: options.BearingToleranceDegrees);
+        if (near is not { } n || n.OffsetMeters > options.OffRouteMeters)
+        {
+            near = Polylines.ProjectWindow(pattern.Polyline, pattern.Cumulative, ping.Lat, ping.Lon, from, to);
+        }
+
         if (near is { } p && p.OffsetMeters <= options.OffRouteMeters)
         {
             return new ProgressStep(ProgressKind.Seeded, p.AlongMeters, p.AlongMeters, p.OffsetMeters);
@@ -114,50 +127,9 @@ public static class ProgressTracker
         return new ProgressStep(kind, distance, p.AlongMeters, p.OffsetMeters);
     }
 
-    /// <summary>
-    /// Where the timetable says the trip is at <paramref name="at"/>: 0 before the first departure, the last stop after the
-    /// last arrival, the stop's distance while dwelling and linear in time between stops.
-    /// </summary>
-    public static double ScheduledDistance(Trip trip, Pattern pattern, DateTimeOffset at, TimeZoneInfo zone)
-    {
-        var times = trip.StopTimes;
-        var distances = pattern.StopDistances;
-        var count = Math.Min(times.Count, distances.Count);
-        if (count == 0)
-        {
-            return 0;
-        }
-
-        var seconds = (at - ServiceTime.StartOfDay(trip.ServiceDate, zone)).TotalSeconds;
-        if (seconds <= times[0].DepartureSeconds)
-        {
-            return 0;
-        }
-
-        if (seconds >= times[count - 1].ArrivalSeconds)
-        {
-            return distances[count - 1];
-        }
-
-        for (var i = 0; i < count - 1; i++)
-        {
-            if (seconds >= times[i + 1].ArrivalSeconds)
-            {
-                continue;
-            }
-
-            var departs = times[i].DepartureSeconds;
-            if (seconds <= departs)
-            {
-                return distances[i];
-            }
-
-            var span = times[i + 1].ArrivalSeconds - departs;
-            return span <= 0 ? distances[i + 1] : distances[i] + (seconds - departs) / span * (distances[i + 1] - distances[i]);
-        }
-
-        return distances[count - 1];
-    }
+    /// <summary>See <see cref="Schedule.DistanceAt"/>.</summary>
+    public static double ScheduledDistance(Trip trip, Pattern pattern, DateTimeOffset at, TimeZoneInfo zone) =>
+        Schedule.DistanceAt(trip, pattern, at, zone);
 
     /// <summary>
     /// The stops whose distance lies in <c>(from, to]</c> as a range of indexes into the pattern's stops. The first stop

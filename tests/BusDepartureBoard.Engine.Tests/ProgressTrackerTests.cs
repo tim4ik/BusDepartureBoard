@@ -57,6 +57,20 @@ public class ProgressTrackerTests
     }
 
     [Fact]
+    public void Seeding_with_a_bearing_that_only_fits_a_far_segment_still_uses_the_timetable_window()
+    {
+        var loop = MakePattern("loop", Loop, 0, 2, 4);
+        var trip = MakeTrip("loop-trip", loop, 8 * 3600);
+
+        // 10 m north of the start corner, 5 s into the trip: on the last leg (3990 m) and 10 m from the first (0 m). Heading
+        // north-west, only legs about a kilometre away fit the bearing. The timetable says the start, not the end.
+        var step = ProgressTracker.Seed(trip, loop, Ping(Eight.AddSeconds(5), 0, north: 10, bearing: 315), Utc, Options);
+
+        Assert.Equal(0, step.DistanceAlongMeters, 1);
+        Assert.True(step.OffsetMeters <= Options.OffRouteMeters, $"{step.OffsetMeters}");
+    }
+
+    [Fact]
     public void A_ping_further_along_moves_the_distance_forward()
     {
         var step = ProgressTracker.Advance(500, 30, Ping(Eight, 700), Road, Options);

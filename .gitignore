@@ -369,3 +369,5 @@ data/
 /timetables.3475d710df23.yml
 /Block 2 — Feed Field Audit.md
 /Block 3 — GTFS Loader.md
+/Block 4 — Matcher and Progress Tracking.md
+/Block 5 — Predictor and Snapshot.md

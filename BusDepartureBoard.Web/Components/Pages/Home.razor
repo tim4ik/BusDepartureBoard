@@ -32,7 +32,7 @@ else
 {
     @foreach (var stop in stops)
     {
-        <h2 class="h5 mt-3">@stop.Name <small class="text-muted">@stop.Atco</small></h2>
+        <h2 class="h5 mt-3">@stop.Name <small class="text-muted">@(stop.Detail is { } detail ? detail + " · " : "")@stop.Atco</small></h2>
         @if (departures.TryGetValue(stop.Atco, out var list) && list.Length > 0)
         {
             <table class="table">
@@ -45,8 +45,14 @@ else
                         <tr>
                             <td>@d.Line</td>
                             <td>@d.Destination</td>
-                            <td>@d.Expected.ToLocalTime().ToString("HH:mm")</td>
-                            <td>@(d.IsLive ? "live" : "scheduled")</td>
+                            <td>
+                                @d.DueText(now)
+                                @if (d.ScheduledNote is { } note)
+                                {
+                                    <small class="text-muted">(@note)</small>
+                                }
+                            </td>
+                            <td>@d.SourceLabel</td>
                         </tr>
                     }
                 </tbody>
@@ -63,6 +69,8 @@ else
     [SupplyParameterFromQuery(Name = "stop")]
     private string? Stop { get; set; }
 
+    private const int MaxStops = 20;
+    private readonly DateTimeOffset now = DateTimeOffset.UtcNow;
     private StopInfo[]? stops;
     private readonly Dictionary<string, Departure[]> departures = [];
 
@@ -73,10 +81,13 @@ else
             return;
         }
 
-        stops = await Api.SearchStopsAsync(Stop);
-        foreach (var stop in stops.Take(5))
+        // Every stop listed gets its board: a name like "Rail Station" matches many stops, and one left unqueried would
+        // read as "no departures".
+        stops = (await Api.SearchStopsAsync(Stop)).Take(MaxStops).ToArray();
+        var boards = await Task.WhenAll(stops.Select(s => Api.GetDeparturesAsync(s.Atco)));
+        for (var i = 0; i < stops.Length; i++)
         {
-            departures[stop.Atco] = await Api.GetDeparturesAsync(stop.Atco);
+            departures[stops[i].Atco] = boards[i];
         }
     }
 }

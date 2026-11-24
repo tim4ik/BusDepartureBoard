@@ -41,6 +41,8 @@ public class EndpointTests : IClassFixture<EndpointTests.Host>
         Assert.Equal(7, health.GetProperty("feedLagSeconds").GetDouble());
         Assert.Equal(2, health.GetProperty("vehicles").GetInt32());
         Assert.Equal(0.5, health.GetProperty("matchedRatio").GetDouble());
+        Assert.Equal(1, health.GetProperty("liveTrips").GetInt32());
+        Assert.Equal(0.5, health.GetProperty("liveShare").GetDouble()); // 3 live of 6 departures on boards
         var byOperator = health.GetProperty("byOperator");
         Assert.Equal(1, byOperator.GetProperty("FYOR").GetProperty("matched").GetInt32());
         Assert.Equal(1, byOperator.GetProperty("FYOR").GetProperty("vehicles").GetInt32());
@@ -77,6 +79,24 @@ public class EndpointTests : IClassFixture<EndpointTests.Host>
     }
 
     [Fact]
+    public async Task Stops_carry_the_naptan_detail_and_the_search_matches_on_it()
+    {
+        var byIndicator = Assert.Single((await GetJson("/v1/stops?q=stop%20ra")).EnumerateArray());
+        Assert.Equal(Fixtures.Rougier, byIndicator.GetProperty("atco").GetString());
+        Assert.Equal(
+            ("Stop RA", "Rougier Street", "NE", "York"),
+            (byIndicator.GetProperty("indicator").GetString(), byIndicator.GetProperty("street").GetString(),
+                byIndicator.GetProperty("bearing").GetString(), byIndicator.GetProperty("locality").GetString()));
+
+        var byStreet = Assert.Single((await GetJson("/v1/stops?q=station%20road")).EnumerateArray());
+        Assert.Equal(Fixtures.Station, byStreet.GetProperty("atco").GetString());
+
+        // The locality is shared, and one name's stops come out in a steady order: by name, then indicator.
+        Assert.Equal([Fixtures.Rougier, Fixtures.Station],
+            (await GetJson("/v1/stops?q=york")).EnumerateArray().Select(s => s.GetProperty("atco").GetString()!));
+    }
+
+    [Fact]
     public async Task Stop_search_by_position_lists_the_nearest_first()
     {
         var near = await GetJson("/v1/stops?near=53.9581,-1.0929"); // beside the station
@@ -96,15 +116,33 @@ public class EndpointTests : IClassFixture<EndpointTests.Host>
         Assert.Equal("6", first.GetProperty("line").GetString());
         Assert.Equal("City Centre", first.GetProperty("destination").GetString());
         Assert.Equal(new DateTimeOffset(2026, 11, 23, 8, 20, 0, TimeSpan.Zero), first.GetProperty("scheduled").GetDateTimeOffset());
-        Assert.Equal(new DateTimeOffset(2026, 11, 23, 8, 22, 0, TimeSpan.Zero), first.GetProperty("expected").GetDateTimeOffset());
+        Assert.Equal(new DateTimeOffset(2026, 11, 23, 8, 23, 0, TimeSpan.Zero), first.GetProperty("expected").GetDateTimeOffset());
         Assert.Equal("live", first.GetProperty("source").GetString());
         Assert.Equal(12, first.GetProperty("lastSeenSeconds").GetInt32());
         Assert.Equal(JsonValueKind.Null, first.GetProperty("uncertaintySeconds").ValueKind);
 
+        // The snapshot holds nothing beyond the board horizon, so a wider window is clamped to it, not rejected.
         var wide = await GetJson($"/v1/stops/{Fixtures.Rougier}/departures?window=180");
-        Assert.Equal(["live", "schedule"], wide.EnumerateArray().Select(d => d.GetProperty("source").GetString()!));
+        Assert.Equal(["live"], wide.EnumerateArray().Select(d => d.GetProperty("source").GetString()!));
 
         Assert.Empty((await GetJson("/v1/stops/nowhere/departures")).EnumerateArray());
+    }
+
+    [Fact]
+    public async Task A_bus_up_to_two_minutes_late_shows_its_scheduled_time_and_an_early_bus_keeps_its_own()
+    {
+        var departures = await GetJson($"/v1/stops/{Fixtures.Station}/departures");
+
+        var shown = departures.EnumerateArray()
+            .ToDictionary(d => d.GetProperty("tripId").GetString()!, d => d.GetProperty("expected").GetDateTimeOffset());
+        var scheduled = new DateTimeOffset(2026, 11, 23, 8, 20, 0, TimeSpan.Zero);
+        Assert.Equal(scheduled, shown["bods:slight"]); // 1 minute late: caught up, so the timetable time
+        Assert.Equal(scheduled, shown["bods:edge"]); // exactly the grace, inferred too
+        Assert.Equal(scheduled.AddMinutes(-1), shown["bods:early"]); // early stays early
+        Assert.Equal(scheduled, shown["bods:booked"]);
+        // Ordered by the time shown: the early bus first, then the three at 08:20 by trip id.
+        Assert.Equal(["bods:early", "bods:booked", "bods:edge", "bods:slight"],
+            departures.EnumerateArray().Select(d => d.GetProperty("tripId").GetString()!));
     }
 
     [Fact]
@@ -145,10 +183,12 @@ public class EndpointTests : IClassFixture<EndpointTests.Host>
         Assert.Equal("matched", properties.GetProperty("state").GetString());
         Assert.Equal("bods:t1", properties.GetProperty("tripId").GetString());
         Assert.Equal(1234.5, properties.GetProperty("distanceAlong").GetDouble());
+        Assert.Equal(95.5, properties.GetProperty("delaySeconds").GetDouble());
 
         var unmatched = all.GetProperty("features")[1].GetProperty("properties");
         Assert.Equal(JsonValueKind.Null, unmatched.GetProperty("tripId").ValueKind);
         Assert.Equal(JsonValueKind.Null, unmatched.GetProperty("distanceAlong").ValueKind);
+        Assert.Equal(JsonValueKind.Null, unmatched.GetProperty("delaySeconds").ValueKind);
     }
 
     [Fact]

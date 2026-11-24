@@ -17,7 +17,12 @@ public sealed record DepartureDto(
     int? LastSeenSeconds,
     double? UncertaintySeconds);
 
-public sealed record StopDto(string Atco, string Name, double Lat, double Lon);
+/// <summary>
+/// A stop. <c>indicator</c>, <c>street</c>, <c>bearing</c> and <c>locality</c> come from NaPTAN and tell stops that share a
+/// name apart (the "Stop RE" on the sign); each is null when NaPTAN has nothing.
+/// </summary>
+public sealed record StopDto(
+    string Atco, string Name, double Lat, double Lon, string? Indicator, string? Street, string? Bearing, string? Locality);
 
 /// <summary>A GeoJSON FeatureCollection of the live vehicles.</summary>
 public sealed record VehicleCollectionDto(string Type, IEnumerable<VehicleFeatureDto> Features);
@@ -34,7 +39,8 @@ public sealed record VehiclePropertiesDto(
     double? Bearing,
     string State,
     string? TripId,
-    double? DistanceAlong);
+    double? DistanceAlong,
+    double? DelaySeconds);
 
 public sealed record FeedHealthDto(
     DateTimeOffset? LastFetch,
@@ -52,6 +58,8 @@ public sealed record HealthDto(
     double? FeedLagSeconds,
     int Vehicles,
     double? MatchedRatio,
+    int LiveTrips,
+    double? LiveShare,
     IReadOnlyDictionary<string, OperatorHealthDto> ByOperator,
     FeedHealthDto Feed,
     string? NetworkVersion,

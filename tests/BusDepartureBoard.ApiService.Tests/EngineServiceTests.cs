@@ -13,28 +13,70 @@ public class EngineServiceTests
     {
         public DateOnly? RequestedDate { get; private set; }
 
+        public List<DateOnly> Requested { get; } = [];
+
         public Task<Network> LoadAsync(DateOnly serviceDate, CancellationToken ct)
         {
             RequestedDate = serviceDate;
+            lock (Requested)
+            {
+                Requested.Add(serviceDate);
+            }
+
             return load(serviceDate, ct);
         }
     }
 
-    private static (EngineService Service, NetworkHolder Networks) Create(INetworkProvider provider, DateTimeOffset now)
+    private sealed record Harness(
+        EngineService Service, NetworkHolder Networks, SnapshotHolder Snapshots, Channel<PingBatch> Batches, FakeTimeProvider Time);
+
+    private static Harness CreateHarness(INetworkProvider provider, DateTimeOffset now)
     {
         var networks = new NetworkHolder();
+        var snapshots = new SnapshotHolder();
+        var batches = Channel.CreateUnbounded<PingBatch>();
+        var time = new FakeTimeProvider(now);
         var service = new EngineService(
             provider,
             new LineOriginTimeMatcher(),
             new ScheduleDelayPredictor(),
-            Channel.CreateUnbounded<PingBatch>(),
+            batches,
             Channel.CreateUnbounded<StopPassage>(),
-            new SnapshotHolder(),
+            snapshots,
             networks,
-            new FakeTimeProvider(now),
+            time,
             TimeZoneInfo.FindSystemTimeZoneById("Europe/London"),
             NullLogger<EngineService>.Instance);
-        return (service, networks);
+        return new Harness(service, networks, snapshots, batches, time);
+    }
+
+    private static (EngineService Service, NetworkHolder Networks) Create(INetworkProvider provider, DateTimeOffset now)
+    {
+        var h = CreateHarness(provider, now);
+        return (h.Service, h.Networks);
+    }
+
+    /// <summary>A network for the date with one (empty) trip: enough for the service to count it as loaded.</summary>
+    private static Network WithATrip(DateOnly date) => new()
+    {
+        Version = "v" + date.ToString("yyyyMMdd"),
+        ServiceDate = date,
+        Trips = new Dictionary<TripRef, Trip>
+        {
+            [new TripRef("t", date)] = new Trip("t", "OP", "1", null, "End", null, null, "p", date, []),
+        },
+    };
+
+    /// <summary>Sends an empty batch at the fake clock's time and waits until the engine has ticked on it.</summary>
+    private static async Task TickAsync(Harness h)
+    {
+        var before = h.Snapshots.Current.Generation;
+        await h.Batches.Writer.WriteAsync(new PingBatch(h.Time.GetUtcNow(), []));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+        while (h.Snapshots.Current.Generation == before)
+        {
+            await Task.Delay(10, timeout.Token);
+        }
     }
 
     private static async Task<Network> WaitForNetwork(NetworkHolder networks)
@@ -78,6 +120,47 @@ public class EngineServiceTests
         Assert.Empty(network.Trips);
         Assert.False(service.ExecuteTask!.IsFaulted); // the host would have stopped if it had faulted
         await service.StopAsync(CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task A_new_local_date_loads_that_days_network_and_swaps_it_in()
+    {
+        var provider = new FakeNetworkProvider((date, _) => Task.FromResult(WithATrip(date)));
+        var h = CreateHarness(provider, new DateTimeOffset(2026, 11, 23, 23, 58, 0, TimeSpan.Zero)); // GMT: local = UTC
+        await h.Service.StartAsync(CancellationToken.None);
+        Assert.Equal(new DateOnly(2026, 11, 23), (await WaitForNetwork(h.Networks)).ServiceDate);
+
+        await TickAsync(h); // still the 23rd: nothing to load
+        h.Time.Advance(TimeSpan.FromMinutes(3));
+        await TickAsync(h); // 00:01 on the 24th
+        await h.Service.StopAsync(CancellationToken.None);
+
+        Assert.Equal([new DateOnly(2026, 11, 23), new DateOnly(2026, 11, 24)], provider.Requested);
+        Assert.Equal(new DateOnly(2026, 11, 24), h.Networks.Current!.ServiceDate);
+    }
+
+    [Fact]
+    public async Task A_new_days_network_that_comes_back_empty_keeps_the_old_one_and_is_retried_later()
+    {
+        var first = WithATrip(new DateOnly(2026, 11, 23));
+        var provider = new FakeNetworkProvider((date, _) =>
+            Task.FromResult(date.Day == 23 ? first : Network.Empty(date, "unloaded")));
+        var h = CreateHarness(provider, new DateTimeOffset(2026, 11, 23, 23, 58, 0, TimeSpan.Zero));
+        await h.Service.StartAsync(CancellationToken.None);
+        await WaitForNetwork(h.Networks);
+
+        h.Time.Advance(TimeSpan.FromMinutes(3));
+        await TickAsync(h); // loads the 24th: empty
+        h.Time.Advance(TimeSpan.FromMinutes(1));
+        await TickAsync(h); // too soon to retry
+        var beforeRetry = provider.Requested.Count;
+        h.Time.Advance(EngineService.ReloadRetry);
+        await TickAsync(h); // retried
+        await h.Service.StopAsync(CancellationToken.None);
+
+        Assert.Same(first, h.Networks.Current);
+        Assert.Equal(2, beforeRetry);
+        Assert.Equal(3, provider.Requested.Count);
     }
 
     [Fact]

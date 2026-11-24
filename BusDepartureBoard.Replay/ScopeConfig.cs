@@ -10,6 +10,9 @@ namespace BusDepartureBoard.Replay;
 /// </summary>
 internal sealed record ScopeConfig(ScopeOptions Scope, TimeZoneInfo Zone, TrackingOptions Tracking)
 {
+    /// <summary>The board and next-trip thresholds; not part of the deconstruction the older audits use.</summary>
+    public PredictionOptions Prediction { get; init; } = new();
+
     private const string TimeZoneKey = "BusEta:TimeZone";
     private const string DefaultZone = "Europe/London";
     private static readonly string[] ApiSettingsPath = ["BusDepartureBoard.ApiService", "appsettings.json"];
@@ -28,7 +31,8 @@ internal sealed record ScopeConfig(ScopeOptions Scope, TimeZoneInfo Zone, Tracki
         var scope = config.GetSection(ScopeOptions.Section).Get<ScopeOptions>() ?? new ScopeOptions();
         var zone = TimeZoneInfo.FindSystemTimeZoneById(config[TimeZoneKey] ?? DefaultZone);
         var tracking = config.GetSection(TrackingOptions.Section).Get<TrackingOptions>() ?? new TrackingOptions();
-        return new ScopeConfig(scope, zone, tracking);
+        var prediction = config.GetSection(PredictionOptions.Section).Get<PredictionOptions>() ?? new PredictionOptions();
+        return new ScopeConfig(scope, zone, tracking) { Prediction = prediction };
     }
 
     private static string? FindApiSettings()
