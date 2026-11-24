@@ -212,7 +212,7 @@ public sealed class GzipRawArchive(IOptions<ArchiveOptions> options) : IRawArchi
 
     private static bool TryReadCompleteMember(byte[] bytes, int offset, int length)
     {
-        if (offset != 0 && !bytes.AsSpan(offset, Math.Min(3, length)).StartsWith([0x1f, 0x8b, 8]))
+        if (offset != 0 && !bytes.AsSpan(offset, Math.Min(3, length)).StartsWith((ReadOnlySpan<byte>)[0x1f, 0x8b, 8]))
         {
             return false;
         }

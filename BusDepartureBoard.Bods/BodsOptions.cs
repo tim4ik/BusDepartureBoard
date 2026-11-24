@@ -9,6 +9,11 @@ public sealed class BodsOptions
     /// <summary>Poll interval; the server's <c>ShortestPossibleCycle</c> wins when it is longer.</summary>
     public int PollSeconds { get; set; } = 15;
 
+    /// <summary>The regional GTFS zip. It is a public download: no API key is needed.</summary>
     public string GtfsUrl { get; set; } = "";
+
+    /// <summary>Where the downloaded zip is cached (relative to the working directory).</summary>
+    public string GtfsCacheDirectory { get; set; } = "data/gtfs";
+
     public string? ApiKey { get; set; }
 }

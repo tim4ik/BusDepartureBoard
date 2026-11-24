@@ -50,6 +50,14 @@ builder.Services.AddHttpClient<IPositionSource, BodsSiriVmSource>((sp, client) =
     .RemoveAllLoggers()
     // The poller repeats every few seconds anyway, so the next tick is the retry: no retries or circuit breaker here.
     .RemoveAllResilienceHandlers();
+// The GTFS zip is ~230 MB: the standard resilience handler's ~30 s total timeout would kill it, so this client has none.
+// Loaded once at startup, so a failure falls back to the cached zip rather than retrying. The URL holds no secret.
+builder.Services.AddHttpClient<GtfsCache>(client => client.Timeout = TimeSpan.FromMinutes(10))
+    .ConfigurePrimaryHttpMessageHandler(() => new SocketsHttpHandler
+    {
+        AutomaticDecompression = DecompressionMethods.GZip | DecompressionMethods.Deflate | DecompressionMethods.Brotli,
+    })
+    .RemoveAllResilienceHandlers();
 #pragma warning restore EXTEXP0001
 
 // Published state: one reference each, swapped by the engine and read lock-free by API handlers.
