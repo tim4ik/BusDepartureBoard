@@ -122,7 +122,7 @@ public sealed class Engine(
         }
 
         var key = MatchKey.From(ping);
-        if (track.Trip is not null && key is not null && key != track.MatchedKey)
+        if (track.Trip is not null && key is { } k && (track.MatchedKey is not { } held || !k.SameTrip(held)))
         {
             // A new key is the next trip in the vehicle's block. (Block chaining is target work.)
             Release(track);
@@ -156,13 +156,25 @@ public sealed class Engine(
             }
             else
             {
-                Claim(track, tripRef, pattern, key);
-                var step = ProgressTracker.Seed(trip, pattern, ping, _zone, _options);
-                track.DistanceAlongPattern = step.DistanceAlongMeters;
-                track.LastProjectedAt = ping.RecordedAt;
-                track.ConsecutiveOffRoute = step.OffsetMeters > _options.OffRouteMeters ? 1 : 0;
-                StepObserver?.Invoke(new TrackStep(track.Vehicle, ping, tripRef, pattern, step));
-                // The stops before the seed were not observed, so there are no passages here.
+                // Back on the trip it let go of: it cannot be behind where it got to, so the seed starts there and the
+                // stops it already passed are not passed again.
+                var resumed = track.Released is { } r && r.Trip == tripRef && r.PatternId == pattern.Id ? r : null;
+                var step = ProgressTracker.Seed(trip, pattern, ping, _zone, _options, resumed?.DistanceAlongPattern ?? 0);
+                if (resumed is { OffRoute: true } && step.OffsetMeters > _options.OffRouteMeters)
+                {
+                    // Dropped for running off the pattern and still off it (a diversion): matching now would only drop it
+                    // again five pings later. It may match once it is back on the route.
+                    outcome = MatchOutcome.OffPattern;
+                }
+                else
+                {
+                    Claim(track, tripRef, pattern, key);
+                    track.DistanceAlongPattern = step.DistanceAlongMeters;
+                    track.LastProjectedAt = ping.RecordedAt;
+                    track.ConsecutiveOffRoute = step.OffsetMeters > _options.OffRouteMeters ? 1 : 0;
+                    StepObserver?.Invoke(new TrackStep(track.Vehicle, ping, tripRef, pattern, step));
+                    // The stops before the seed were not observed, so there are no passages here.
+                }
             }
         }
 
@@ -234,6 +246,7 @@ public sealed class Engine(
         {
             op.Unmatches++;
             Release(track);
+            track.Released = track.Released is { } released ? released with { OffRoute = true } : null;
             track.State = TrackState.OffRoute;
         }
     }
@@ -359,14 +372,26 @@ public sealed class Engine(
         track.PatternId = pattern.Id;
         track.MatchedKey = key;
         track.State = TrackState.Matched;
+        track.Released = null;
     }
 
-    /// <summary>Lets go of the trip and everything tracked along it. The caller sets the state that follows.</summary>
+    /// <summary>
+    /// Lets go of the trip and everything tracked along it, remembering how far it got (see <see cref="VehicleTrack.Released"/>).
+    /// The caller sets the state that follows.
+    /// </summary>
     private void Release(VehicleTrack track)
     {
-        if (track.Trip is { } trip && _holders.TryGetValue(trip, out var holder) && holder == track.Vehicle)
+        if (track.Trip is { } trip)
         {
-            _holders.Remove(trip);
+            if (_holders.TryGetValue(trip, out var holder) && holder == track.Vehicle)
+            {
+                _holders.Remove(trip);
+            }
+
+            if (track.PatternId is { } patternId)
+            {
+                track.Released = new ReleasedTrip(trip, patternId, track.DistanceAlongPattern, OffRoute: false);
+            }
         }
 
         track.Trip = null;

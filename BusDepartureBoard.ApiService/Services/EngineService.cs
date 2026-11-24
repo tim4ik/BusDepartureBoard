@@ -55,7 +55,10 @@ public sealed class EngineService(
         }
     }
 
-    /// <summary>One structured line per operator. The match rate is matched over fresh vehicles that carry a key.</summary>
+    /// <summary>
+    /// One structured line per operator. The match rate is matched over fresh vehicles that carry a key; with none it is
+    /// null, not 0, so it never reads as every match failing.
+    /// </summary>
     private void LogMatchStats(MatchStats stats)
     {
         foreach (var (op, s) in stats.ByOperator.OrderBy(kv => kv.Key, StringComparer.Ordinal))
@@ -66,7 +69,7 @@ public sealed class EngineService(
                 "attempts matched {OutcomeMatched}, by-line-time {OutcomeLineTime}, no-key {OutcomeNoKey}, no-trip {OutcomeNoTrip}, " +
                 "ambiguous {OutcomeAmbiguous}, off-pattern {OutcomeOffPattern}, trip-taken {OutcomeTripTaken}; " +
                 "off-route {OffRoute}, unmatches {Unmatches}, backward {Backward}, passages {Passages}",
-                op, s.MatchRate ?? 0, s.MatchedVehicles, s.KeyedVehicles, s.FreshVehicles, s.Vehicles,
+                op, s.MatchRate, s.MatchedVehicles, s.KeyedVehicles, s.FreshVehicles, s.Vehicles,
                 s.FreshPings, s.RepeatsDropped, s.StaleOnArrivalDropped, s.FutureDropped,
                 s.Outcome(MatchOutcome.Matched), s.Outcome(MatchOutcome.MatchedByLineTime), s.Outcome(MatchOutcome.NoKey),
                 s.Outcome(MatchOutcome.NoTrip), s.Outcome(MatchOutcome.Ambiguous), s.Outcome(MatchOutcome.OffPattern),

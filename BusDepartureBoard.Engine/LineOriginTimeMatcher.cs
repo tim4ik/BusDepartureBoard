@@ -20,7 +20,7 @@ public sealed class LineOriginTimeMatcher(TrackingOptions? options = null) : ITr
         }
 
         // A bus keeps its key for the whole trip, so after the first ping matching costs nothing.
-        if (prior is { Trip: { } held, MatchedKey: { } heldKey } && heldKey == key && net.Trips.ContainsKey(held))
+        if (prior is { Trip: { } held, MatchedKey: { } heldKey } && heldKey.SameTrip(key) && net.Trips.ContainsKey(held))
         {
             return new MatchResult(held, MatchOutcome.Matched);
         }
@@ -61,7 +61,12 @@ public sealed class LineOriginTimeMatcher(TrackingOptions? options = null) : ITr
         Lookup(ping, key.AimedDeparture, (line, at) =>
             net.TripsByLineDeparture.GetValueOrDefault(new LineDepartureKey(ping.Vehicle.Operator, line, at)));
 
-    /// <summary>The exact instant first, then ±tolerance only if that found nothing; <c>Line</c> before the published name.</summary>
+    /// <summary>
+    /// The departure nearest the aimed one within the tolerance: the exact instant first, then a second further out
+    /// either side at a time. Timetable instants are whole seconds, so stepping by seconds misses none, and the indexes
+    /// stay plain dictionaries. Only an unmatched vehicle gets here, and most hit at the first step. <c>Line</c> is
+    /// tried before the published name.
+    /// </summary>
     private List<TripRef> Lookup(
         VehiclePing ping, DateTimeOffset aimed, Func<string, DateTimeOffset, IReadOnlyList<TripRef>?> find)
     {
@@ -71,32 +76,35 @@ public sealed class LineOriginTimeMatcher(TrackingOptions? options = null) : ITr
             lines.Add(published);
         }
 
-        foreach (var instants in new[] { new[] { aimed }, [aimed - _options.MatchTimeTolerance, aimed + _options.MatchTimeTolerance] })
+        var whole = aimed.AddTicks(-(aimed.Ticks % TimeSpan.TicksPerSecond));
+        var steps = (int)_options.MatchTimeTolerance.TotalSeconds;
+        var hits = new List<TripRef>();
+        for (var step = 0; step <= steps; step++)
         {
-            var hits = new List<TripRef>();
             foreach (var line in lines)
             {
-                foreach (var at in instants)
+                Collect(find(line, whole.AddSeconds(step)), hits);
+                if (step > 0)
                 {
-                    if (find(line, at) is { } refs)
-                    {
-                        hits.AddRange(refs);
-                    }
+                    Collect(find(line, whole.AddSeconds(-step)), hits);
                 }
 
                 if (hits.Count > 0)
                 {
-                    break; // a published name only matters when the line itself found nothing
+                    return hits.Distinct().ToList(); // a published name only matters when the line itself found nothing
                 }
-            }
-
-            if (hits.Count > 0)
-            {
-                return hits.Distinct().ToList();
             }
         }
 
         return [];
+    }
+
+    private static void Collect(IReadOnlyList<TripRef>? refs, List<TripRef> into)
+    {
+        if (refs is not null)
+        {
+            into.AddRange(refs);
+        }
     }
 
     private bool IsNearPattern(VehiclePing ping, Network net, TripRef tripRef)

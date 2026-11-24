@@ -35,22 +35,28 @@ public static class ProgressTracker
 {
     /// <summary>
     /// The first projection after a match: within the seed window around the scheduled distance at the ping's time, else
-    /// anywhere on the line. The schedule settles which end of a circular route the bus is at.
+    /// anywhere on the line. The schedule settles which end of a circular route the bus is at. Nothing before
+    /// <paramref name="minAlongMeters"/> is considered: a vehicle back on a trip it let go of resumes from where it got to.
     /// </summary>
     public static ProgressStep Seed(
-        Trip trip, Pattern pattern, VehiclePing ping, TimeZoneInfo zone, TrackingOptions options)
+        Trip trip, Pattern pattern, VehiclePing ping, TimeZoneInfo zone, TrackingOptions options, double minAlongMeters = 0)
     {
+        var end = pattern.Cumulative[^1];
         var scheduled = ScheduledDistance(trip, pattern, ping.RecordedAt, zone);
         var near = Polylines.ProjectWindow(
             pattern.Polyline, pattern.Cumulative, ping.Lat, ping.Lon,
-            scheduled - options.SeedWindowMeters, scheduled + options.SeedWindowMeters);
+            Math.Max(minAlongMeters, scheduled - options.SeedWindowMeters), scheduled + options.SeedWindowMeters);
         if (near is { } p && p.OffsetMeters <= options.OffRouteMeters)
         {
             return new ProgressStep(ProgressKind.Seeded, p.AlongMeters, p.AlongMeters, p.OffsetMeters);
         }
 
-        var whole = Polylines.Project(pattern.Polyline, pattern.Cumulative, ping.Lat, ping.Lon);
-        return new ProgressStep(ProgressKind.Seeded, whole.AlongMeters, whole.AlongMeters, whole.OffsetMeters);
+        var whole = (minAlongMeters > 0
+                ? Polylines.ProjectWindow(pattern.Polyline, pattern.Cumulative, ping.Lat, ping.Lon, minAlongMeters, end)
+                : null)
+            ?? Polylines.Project(pattern.Polyline, pattern.Cumulative, ping.Lat, ping.Lon);
+        return new ProgressStep(
+            ProgressKind.Seeded, Math.Max(whole.AlongMeters, minAlongMeters), whole.AlongMeters, whole.OffsetMeters);
     }
 
     /// <summary>
@@ -71,10 +77,25 @@ public static class ProgressTracker
 
         if (projection is not { } p || p.OffsetMeters > options.OffRouteMeters)
         {
-            // Out of the window. A ping that is on the route but far behind it is a backward jump, not off-route.
-            var behind = Polylines.ProjectWindow(
-                pattern.Polyline, pattern.Cumulative, ping.Lat, ping.Lon, 0, min, ping.Bearing,
-                bearingToleranceDegrees: options.BearingToleranceDegrees);
+            // A bus standing still often goes on reporting its last heading, or 0, which can rule out every segment
+            // around it. Bearing aside, a ping on the route right where the track already is has not moved: hold.
+            if (ping.Bearing is not null)
+            {
+                var still = Polylines.ProjectWindow(pattern.Polyline, pattern.Cumulative, ping.Lat, ping.Lon, min, max);
+                if (still is { } s && s.OffsetMeters <= options.OffRouteMeters
+                    && Math.Abs(s.AlongMeters - distance) <= options.BackwardJitterMeters)
+                {
+                    return new ProgressStep(ProgressKind.Held, distance, s.AlongMeters, s.OffsetMeters);
+                }
+            }
+
+            // Out of the window. A ping that is on the route but far behind it is a backward jump, not off-route. A
+            // window that starts at 0 has nothing behind it.
+            var behind = min > 0
+                ? Polylines.ProjectWindow(
+                    pattern.Polyline, pattern.Cumulative, ping.Lat, ping.Lon, 0, min, ping.Bearing,
+                    bearingToleranceDegrees: options.BearingToleranceDegrees)
+                : null;
             if (behind is { } b && b.OffsetMeters <= options.OffRouteMeters && b.AlongMeters < distance - options.BackwardJitterMeters)
             {
                 return new ProgressStep(ProgressKind.BackwardIgnored, distance, b.AlongMeters, b.OffsetMeters);

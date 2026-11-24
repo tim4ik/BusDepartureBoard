@@ -24,6 +24,9 @@ public class MatcherTests
     }
 
     [Theory]
+    [InlineData(1, true)]
+    [InlineData(30, true)]
+    [InlineData(-45, true)]
     [InlineData(60, true)]
     [InlineData(-60, true)]
     [InlineData(61, false)]
@@ -35,6 +38,34 @@ public class MatcherTests
         var result = _matcher.Match(Ping(Eight, 0, aimed: Eight.AddSeconds(offsetSeconds)), net, null);
 
         Assert.Equal(matches ? MatchOutcome.Matched : MatchOutcome.NoTrip, result.Outcome);
+    }
+
+    [Fact]
+    public void An_aimed_departure_with_seconds_matches_the_nearest_departure_within_the_tolerance()
+    {
+        var pattern = MakePattern("p1", Straight, 0, 1, 2, 3);
+        var net = Build([pattern], [MakeTrip("eight", pattern, 8 * 3600), MakeTrip("eight-one", pattern, 8 * 3600 + 60)]);
+
+        // 40 s after 08:00 and 20 s before 08:01.
+        var result = _matcher.Match(Ping(Eight, 0, aimed: Eight.AddSeconds(40)), net, null);
+
+        Assert.Equal(new MatchResult(Ref("eight-one"), MatchOutcome.Matched), result);
+    }
+
+    [Fact]
+    public void A_prior_track_keeps_its_trip_when_a_ping_leaves_out_the_origin()
+    {
+        var (net, trip) = OneTrip();
+        var prior = new VehicleTrack
+        {
+            Vehicle = new VehicleId("OP", "V1"),
+            Trip = Ref(trip.TripId),
+            MatchedKey = MatchKey.From(Ping(Eight, 0)),
+        };
+
+        var result = _matcher.Match(Ping(Eight, 500, origin: null), net, prior);
+
+        Assert.Equal(new MatchResult(Ref(trip.TripId), MatchOutcome.Matched), result);
     }
 
     [Fact]

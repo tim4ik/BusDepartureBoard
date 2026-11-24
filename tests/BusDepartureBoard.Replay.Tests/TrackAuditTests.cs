@@ -150,6 +150,36 @@ public class TrackAuditTests
     }
 
     [Fact]
+    public void Vehicle_hours_count_only_time_on_a_matched_trip()
+    {
+        var network = RoadNetwork();
+        var pattern = network.Patterns["p1"];
+        var vehicle = new VehicleId("FYOR", "V1");
+        AuditStep Step(DateTimeOffset at, ProgressKind kind) =>
+            new(vehicle, at, 54, -1, kind, 0, 0, 0, new TripRef("t1", Day), pattern);
+
+        // 07:00–08:00 and 17:00–18:00, a step every 30 s, with one 4-minute gap (lost) in the morning run.
+        var steps = new List<AuditStep>();
+        foreach (var start in new[] { Eight.AddHours(-1), Eight.AddHours(9) })
+        {
+            steps.Add(Step(start, ProgressKind.Seeded));
+            for (var s = 30; s <= 3600; s += 30)
+            {
+                if (start < Eight && s is > 600 and < 840)
+                {
+                    continue;
+                }
+
+                steps.Add(Step(start.AddSeconds(s), ProgressKind.Advanced));
+            }
+        }
+
+        var hours = TrackAudit.TrackedHours(steps, new TrackingOptions().LostAfter);
+
+        Assert.Equal(2 - 240.0 / 3600, hours, 6);
+    }
+
+    [Fact]
     public async Task A_replay_measures_how_well_the_matched_vehicle_was_tracked()
     {
         var result = await ReplayFixture();

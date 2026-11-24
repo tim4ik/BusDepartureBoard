@@ -33,7 +33,7 @@ internal sealed class OperatorAudit
     public int BackwardJumps { get; set; }
     public int OffRoutePings { get; set; }
 
-    /// <summary>Distinct vehicles with at least one step, and the time they were followed for.</summary>
+    /// <summary>Distinct vehicles with at least one step, and the time they spent on a matched trip.</summary>
     public int Vehicles { get; set; }
 
     public double VehicleHours { get; set; }

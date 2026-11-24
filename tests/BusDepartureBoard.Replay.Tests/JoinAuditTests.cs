@@ -190,6 +190,17 @@ public class ScopeConfigTests : IDisposable
     }
 
     [Fact]
+    public void Tracking_thresholds_come_from_the_config_file_and_default_when_absent()
+    {
+        var tuned = ScopeConfig.Load(Write("{ \"BusEta\": { \"Scope\": { }, \"Tracking\": { \"OffRouteMeters\": 100 } } }"));
+        var plain = ScopeConfig.Load(Write("{ \"BusEta\": { \"Scope\": { } } }"));
+
+        Assert.Equal(100, tuned.Tracking.OffRouteMeters);
+        Assert.Equal(new Engine.TrackingOptions().SeedWindowMeters, tuned.Tracking.SeedWindowMeters);
+        Assert.Equal(new Engine.TrackingOptions(), plain.Tracking);
+    }
+
+    [Fact]
     public void The_zone_defaults_to_london()
     {
         Assert.Equal("Europe/London", ScopeConfig.Load(Write("{ \"BusEta\": { \"Scope\": { } } }")).Zone.Id);

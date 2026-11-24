@@ -22,7 +22,22 @@ public readonly record struct MatchKey(string Line, string? OriginStop, DateTime
         ping.Line is { } line && ping.OriginAimedDeparture is { } aimed
             ? new MatchKey(line, ping.OriginStop, aimed.ToUniversalTime())
             : null;
+
+    /// <summary>
+    /// Whether both keys name the same trip. The origin only counts when both carry one: feeds leave it out now and then,
+    /// and a ping that does is still on the same trip.
+    /// </summary>
+    public bool SameTrip(MatchKey other) =>
+        Line == other.Line
+        && AimedDeparture == other.AimedDeparture
+        && (OriginStop is null || other.OriginStop is null || OriginStop == other.OriginStop);
 }
+
+/// <summary>
+/// The trip a track last let go of and how far along its pattern it had got. <paramref name="OffRoute"/> is true when it
+/// was dropped for not fitting the pattern.
+/// </summary>
+public sealed record ReleasedTrip(TripRef Trip, string PatternId, double DistanceAlongPattern, bool OffRoute);
 
 /// <summary>Owned and mutated only by the engine.</summary>
 public sealed class VehicleTrack
@@ -44,6 +59,12 @@ public sealed class VehicleTrack
 
     /// <summary>Pings in a row that did not fit the pattern; reset by any ping that does.</summary>
     public int ConsecutiveOffRoute { get; set; }
+
+    /// <summary>
+    /// The trip this vehicle last let go of, kept while it is unmatched. A re-match onto the same trip resumes from where
+    /// it got to, so the stops it already passed are not passed again.
+    /// </summary>
+    public ReleasedTrip? Released { get; set; }
 }
 
 /// <summary>Predictor input. Delay is in seconds (positive = late), observed at ObservedAt (the ping's recorded-at).</summary>

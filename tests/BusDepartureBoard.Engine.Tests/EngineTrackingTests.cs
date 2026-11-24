@@ -166,6 +166,77 @@ public class EngineTrackingTests
     }
 
     [Fact]
+    public void A_bus_on_a_diversion_is_not_matched_again_until_it_is_back_on_the_route()
+    {
+        var engine = EngineWithOneTrip(out _);
+        var t = Eight.AddSeconds(10);
+        var east = 100.0;
+        Tick(engine, t, Ping(t, east));
+
+        // 100 m off the road: off the route (75 m) but close enough to pass the matcher's check (150 m).
+        TickResult Diverted()
+        {
+            t = t.AddSeconds(10);
+            east += 100;
+            return Tick(engine, t, Ping(t, east, north: 100));
+        }
+
+        for (var i = 0; i < 5; i++)
+        {
+            Diverted();
+        }
+
+        var still = Diverted();
+
+        Assert.Equal(TrackState.OffRoute, View(still).State);
+        var stats = still.Stats.ByOperator["OP"];
+        Assert.Equal((0, 1, 0), (stats.Outcome(MatchOutcome.Matched), stats.Outcome(MatchOutcome.OffPattern), stats.Unmatches));
+
+        t = t.AddSeconds(10);
+        east += 100;
+        var back = Tick(engine, t, Ping(t, east));
+        Assert.Equal((TrackState.Matched, "t1"), (View(back).State, View(back).TripId));
+    }
+
+    [Fact]
+    public void A_ping_that_leaves_out_the_origin_stays_on_the_same_trip()
+    {
+        var engine = EngineWithOneTrip(out _);
+        var first = Eight.AddSeconds(10);
+        Tick(engine, first, Ping(first, 100));
+        var second = first.AddSeconds(60);
+
+        var result = Tick(engine, second, Ping(second, 1100, origin: null));
+
+        Assert.Equal("S1", Assert.Single(result.Passages).StopAtcoCode);
+        Assert.Equal(0, result.Stats.ByOperator["OP"].Outcome(MatchOutcome.MatchedByLineTime));
+        Assert.Equal(1100, View(result).DistanceAlongMeters!.Value, 1);
+    }
+
+    [Fact]
+    public void A_bus_back_on_a_trip_it_lost_resumes_from_where_it_got_to_and_passes_no_stop_twice()
+    {
+        var engine = EngineWithOneTrip(out _);
+        var passages = new List<StopPassage>();
+        var t = Eight.AddSeconds(10);
+        Tick(engine, t, Ping(t, 100));
+        t = t.AddSeconds(120);
+        passages.AddRange(Tick(engine, t, Ping(t, 2100)).Passages); // S1 and S2
+        Tick(engine, t.AddSeconds(181)); // lost
+
+        // Back 150 m behind where it got to (GPS error, or a seed on the wrong lap of a loop), then on past it.
+        t = t.AddSeconds(200);
+        var back = Tick(engine, t, Ping(t, 1950));
+        passages.AddRange(back.Passages);
+        t = t.AddSeconds(20);
+        passages.AddRange(Tick(engine, t, Ping(t, 2200)).Passages);
+
+        Assert.Equal(1, back.Stats.ByOperator["OP"].Outcome(MatchOutcome.Matched));
+        Assert.Equal(2100, View(back).DistanceAlongMeters!.Value, 1);
+        Assert.Equal(["S1", "S2"], passages.Select(p => p.StopAtcoCode));
+    }
+
+    [Fact]
     public void A_bus_at_the_end_of_its_trip_stays_matched_when_it_drives_off()
     {
         var engine = EngineWithOneTrip(out _);
@@ -394,5 +465,23 @@ public class EngineTrackingTests
         var stats = total.ByOperator["OP"];
         Assert.Equal(3, stats.FreshPings);
         Assert.Equal(2, stats.Vehicles);
+    }
+
+    [Fact]
+    public void An_operator_whose_vehicles_are_all_lost_has_no_vehicles_in_the_summed_stats()
+    {
+        var engine = EngineWithOneTrip(out _);
+        var t = Eight.AddSeconds(10);
+        var total = new MatchStats();
+        total.Add(Tick(engine, t, Ping(t, 100)).Stats);
+
+        var lost = Tick(engine, t.AddSeconds(181));
+        total.Add(lost.Stats);
+
+        Assert.False(lost.Stats.ByOperator.ContainsKey("OP"));
+        var stats = total.ByOperator["OP"];
+        Assert.Equal((0, 0, 0, 0), (stats.Vehicles, stats.FreshVehicles, stats.KeyedVehicles, stats.MatchedVehicles));
+        Assert.Null(stats.MatchRate);
+        Assert.Equal(1, stats.FreshPings); // the counters still add up
     }
 }

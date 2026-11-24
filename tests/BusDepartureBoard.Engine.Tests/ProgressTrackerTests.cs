@@ -119,6 +119,29 @@ public class ProgressTrackerTests
         Assert.Equal(ProgressKind.Advanced, stopped.Kind); // no bearing means stopped: the check is skipped
     }
 
+    [Theory]
+    [InlineData(225)]
+    [InlineData(270)]
+    public void A_bus_standing_where_it_was_with_a_stale_bearing_is_held_not_off_route(double bearing)
+    {
+        var step = ProgressTracker.Advance(1000, 30, Ping(Eight, 1005, north: 5, bearing: bearing), Road, Options);
+
+        Assert.Equal(ProgressKind.Held, step.Kind);
+        Assert.Equal(1000, step.DistanceAlongMeters);
+    }
+
+    [Fact]
+    public void A_seed_with_a_floor_lands_no_earlier_than_it()
+    {
+        // The corner where the loop starts and ends, early in the trip: without a floor this is the start of the loop.
+        var loop = MakePattern("loop", Loop, 0, 2, 4);
+        var trip = MakeTrip("loop-trip", loop, 8 * 3600);
+
+        var step = ProgressTracker.Seed(trip, loop, Ping(Eight.AddSeconds(5), 0), Utc, Options, minAlongMeters: 2000);
+
+        Assert.Equal(4000, step.DistanceAlongMeters, 1);
+    }
+
     [Fact]
     public void The_distance_stops_at_the_end_of_the_pattern()
     {

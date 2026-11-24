@@ -33,7 +33,7 @@ public sealed record TrackingOptions
     /// <summary>At match time the ping must lie this close to the trip's pattern.</summary>
     public double MatchPatternMeters { get; init; } = 150;
 
-    /// <summary>How far either side of the aimed departure the matcher also looks when the exact instant misses.</summary>
+    /// <summary>How far either side of the aimed departure the matcher looks, nearest first, when the exact instant misses.</summary>
     public TimeSpan MatchTimeTolerance { get; init; } = TimeSpan.FromSeconds(60);
 
     /// <summary>Within this of the last stop the trip is over: the track stays matched at the end.</summary>

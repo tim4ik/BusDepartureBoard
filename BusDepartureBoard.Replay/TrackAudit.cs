@@ -26,14 +26,14 @@ internal static class TrackAudit
             return 2;
         }
 
-        var (scope, zone) = ScopeConfig.Load(options.ConfigPath);
+        var (scope, zone, tracking) = ScopeConfig.Load(options.ConfigPath);
         Console.WriteLine($"Loading {options.ZipPath} for {options.Date:yyyy-MM-dd} ...");
         var network = GtfsNetworkLoader.Load(options.ZipPath, options.Date, scope, zone, NullLogger.Instance);
         Console.WriteLine($"Network {network.Version}: {network.Trips.Count} trips.");
 
         var archive = new GzipRawArchive(Microsoft.Extensions.Options.Options.Create(new ArchiveOptions { Directory = options.ArchiveDir }));
         var (from, to) = ServiceTime.ClockDay(options.Date, zone);
-        var result = await ReplayAsync(archive.ReadAsync(from, to), network, zone, new TrackingOptions()).ConfigureAwait(false);
+        var result = await ReplayAsync(archive.ReadAsync(from, to), network, zone, tracking).ConfigureAwait(false);
         if (result.Responses == 0)
         {
             Console.Error.WriteLine("No archived responses found for that date.");
@@ -126,11 +126,11 @@ internal static class TrackAudit
             }
         }
 
-        Summarise(result);
+        Summarise(result, options.LostAfter);
         return result;
     }
 
-    private static void Summarise(TrackAuditResult result)
+    private static void Summarise(TrackAuditResult result, TimeSpan lostAfter)
     {
         foreach (var (vehicle, steps) in result.Steps)
         {
@@ -140,7 +140,7 @@ internal static class TrackAudit
             }
 
             audit.Vehicles++;
-            audit.VehicleHours += (steps[^1].At - steps[0].At).TotalHours;
+            audit.VehicleHours += TrackedHours(steps, lostAfter);
             foreach (var step in steps)
             {
                 if (!double.IsNaN(step.OffsetMeters))
@@ -163,5 +163,24 @@ internal static class TrackAudit
                 audit.TrackedPings++;
             }
         }
+    }
+
+    /// <summary>
+    /// Time spent on a matched trip: the gaps between steps within one run. A seed starts a new run, so the time before it
+    /// (unmatched, lost, between trips) does not count, and nor does a gap long enough for the track to have been lost.
+    /// </summary>
+    internal static double TrackedHours(IReadOnlyList<AuditStep> steps, TimeSpan lostAfter)
+    {
+        var total = TimeSpan.Zero;
+        for (var i = 1; i < steps.Count; i++)
+        {
+            var gap = steps[i].At - steps[i - 1].At;
+            if (steps[i].Kind != ProgressKind.Seeded && gap <= lostAfter)
+            {
+                total += gap;
+            }
+        }
+
+        return total.TotalHours;
     }
 }

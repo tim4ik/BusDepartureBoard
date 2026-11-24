@@ -1,10 +1,14 @@
 using BusDepartureBoard.Domain;
+using BusDepartureBoard.Engine;
 using Microsoft.Extensions.Configuration;
 
 namespace BusDepartureBoard.Replay;
 
-/// <summary>The scope box and time zone the API runs with, read from the same appsettings so the audit never drifts from it.</summary>
-internal sealed record ScopeConfig(ScopeOptions Scope, TimeZoneInfo Zone)
+/// <summary>
+/// The scope box, time zone and tracking thresholds the API runs with, read from the same appsettings so the audit never
+/// drifts from it.
+/// </summary>
+internal sealed record ScopeConfig(ScopeOptions Scope, TimeZoneInfo Zone, TrackingOptions Tracking)
 {
     private const string TimeZoneKey = "BusEta:TimeZone";
     private const string DefaultZone = "Europe/London";
@@ -23,7 +27,8 @@ internal sealed record ScopeConfig(ScopeOptions Scope, TimeZoneInfo Zone)
         var config = new ConfigurationBuilder().AddJsonFile(Path.GetFullPath(path), optional: false).Build();
         var scope = config.GetSection(ScopeOptions.Section).Get<ScopeOptions>() ?? new ScopeOptions();
         var zone = TimeZoneInfo.FindSystemTimeZoneById(config[TimeZoneKey] ?? DefaultZone);
-        return new ScopeConfig(scope, zone);
+        var tracking = config.GetSection(TrackingOptions.Section).Get<TrackingOptions>() ?? new TrackingOptions();
+        return new ScopeConfig(scope, zone, tracking);
     }
 
     private static string? FindApiSettings()

@@ -55,6 +55,8 @@ public sealed class OperatorStats
         KeyedVehicles = other.KeyedVehicles;
         MatchedVehicles = other.MatchedVehicles;
     }
+
+    internal void ClearVehicles() => Vehicles = FreshVehicles = KeyedVehicles = MatchedVehicles = 0;
 }
 
 /// <summary>Per-operator counts for one tick; <see cref="Add"/> sums ticks for the once-a-minute log line.</summary>
@@ -76,6 +78,15 @@ public sealed class MatchStats
 
     public void Add(MatchStats other)
     {
+        // Every operator with a vehicle that is not lost is in a tick's stats, so one the newer tick leaves out has none.
+        foreach (var (op, stats) in _byOperator)
+        {
+            if (!other._byOperator.ContainsKey(op))
+            {
+                stats.ClearVehicles();
+            }
+        }
+
         foreach (var (op, stats) in other._byOperator)
         {
             For(op).Add(stats);
