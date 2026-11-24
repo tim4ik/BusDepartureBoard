@@ -1,6 +1,13 @@
 namespace BusDepartureBoard.Domain;
 
-public sealed record Stop(string AtcoCode, string Name, double Lat, double Lon);
+/// <summary>
+/// A stop. The GTFS gives the name and position; <paramref name="Indicator"/> (the label on the sign, such as "Stop RE"),
+/// <paramref name="Street"/>, <paramref name="Bearing"/> (the compass direction the bus faces) and <paramref name="Locality"/>
+/// come from NaPTAN and are null when it has nothing, so stops that share a name can be told apart.
+/// </summary>
+public sealed record Stop(
+    string AtcoCode, string Name, double Lat, double Lon,
+    string? Indicator = null, string? Street = null, string? Bearing = null, string? Locality = null);
 
 /// <summary>
 /// Trips with the same stop sequence and shape share one pattern. Polyline is [lat, lon] pairs in order.
@@ -90,6 +97,29 @@ public sealed class Network
     /// <summary>Matcher fallback: trips that leave their origin at an instant on a line, whatever the origin.</summary>
     public IReadOnlyDictionary<LineDepartureKey, IReadOnlyList<TripRef>> TripsByLineDeparture { get; init; } =
         new Dictionary<LineDepartureKey, IReadOnlyList<TripRef>>();
+
+    /// <summary>
+    /// A trip to the next one in the same GTFS block, when the bus can plausibly run both: the next starts near the
+    /// previous one's last stop and soon after it arrives. Trips without a block get no link.
+    /// </summary>
+    public IReadOnlyDictionary<TripRef, TripRef> NextInBlock { get; init; } = new Dictionary<TripRef, TripRef>();
+
+    /// <summary>The same network with its stops replaced (to add NaPTAN detail). Every other part is shared, not copied.</summary>
+    public Network WithStops(IReadOnlyDictionary<string, Stop> stops) => new()
+    {
+        Version = Version,
+        ServiceDate = ServiceDate,
+        SourceFileDate = SourceFileDate,
+        Stops = stops,
+        ScopeStops = ScopeStops,
+        Operators = Operators,
+        Patterns = Patterns,
+        Trips = Trips,
+        ScheduleByStop = ScheduleByStop,
+        TripsByOrigin = TripsByOrigin,
+        TripsByLineDeparture = TripsByLineDeparture,
+        NextInBlock = NextInBlock,
+    };
 
     /// <summary>The operator's name, or the NOC itself when the feed did not name it.</summary>
     public string OperatorName(string noc) => Operators.GetValueOrDefault(noc, noc);

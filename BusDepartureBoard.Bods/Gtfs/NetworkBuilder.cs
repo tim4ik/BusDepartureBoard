@@ -37,12 +37,13 @@ internal static class NetworkBuilder
             }
         }
 
+        var stops = indexes.UsedStopsWithDetails();
         return new Network
         {
             Version = version,
             ServiceDate = window.Current,
             SourceFileDate = feed.FileDate,
-            Stops = indexes.UsedStopsWithDetails(),
+            Stops = stops,
             ScopeStops = feed.ScopeStops,
             Operators = feed.Operators,
             Patterns = patterns,
@@ -50,7 +51,118 @@ internal static class NetworkBuilder
             ScheduleByStop = indexes.SortedSchedule(),
             TripsByOrigin = indexes.Origins.ToDictionary(kv => kv.Key, kv => (IReadOnlyList<TripRef>)kv.Value),
             TripsByLineDeparture = indexes.LineDepartures.ToDictionary(kv => kv.Key, kv => (IReadOnlyList<TripRef>)kv.Value),
+            NextInBlock = LinkBlocks(indexes.Trips.Values, stops, zone),
         };
+    }
+
+    /// <summary>A block's next trip must start within this of the previous trip's last stop.</summary>
+    private const double MaxBlockLinkMeters = 200;
+
+    /// <summary>A block's next trip must leave within this of the previous trip's scheduled arrival.</summary>
+    private static readonly TimeSpan MaxBlockLinkGap = TimeSpan.FromMinutes(60);
+
+    /// <summary>
+    /// Links each trip to the next one of its block (same operator and <c>block_id</c>, across service dates so a block that
+    /// runs past midnight reaches the next day's trips), in order of departure. A link is kept only when the next trip
+    /// starts near where the previous one ends and soon after it arrives. Trips with no block are paired by <see cref="GuessLinks"/>.
+    /// </summary>
+    internal static Dictionary<TripRef, TripRef> LinkBlocks(
+        IEnumerable<Trip> trips, IReadOnlyDictionary<string, Stop> stops, TimeZoneInfo zone)
+    {
+        var midnights = new Dictionary<DateOnly, DateTimeOffset>();
+        DateTimeOffset Midnight(DateOnly date) =>
+            midnights.TryGetValue(date, out var m) ? m : midnights[date] = ServiceTime.StartOfDay(date, zone);
+
+        var links = new Dictionary<TripRef, TripRef>();
+        var blocks = trips
+            .Where(t => !string.IsNullOrEmpty(t.BlockId) && t.StopTimes.Count > 1)
+            .GroupBy(t => (t.Operator, t.BlockId));
+        foreach (var block in blocks)
+        {
+            var ordered = block
+                .Select(t => (Trip: t, Departs: Midnight(t.ServiceDate).AddSeconds(t.StopTimes[0].DepartureSeconds)))
+                .OrderBy(x => x.Departs)
+                .ThenBy(x => x.Trip.TripId, StringComparer.Ordinal)
+                .ToList();
+            for (var i = 0; i + 1 < ordered.Count; i++)
+            {
+                var (previous, _) = ordered[i];
+                var (next, nextDeparts) = ordered[i + 1];
+                var arrives = Midnight(previous.ServiceDate).AddSeconds(previous.StopTimes[^1].ArrivalSeconds);
+                var gap = nextDeparts - arrives;
+                if (gap < TimeSpan.Zero || gap > MaxBlockLinkGap
+                    || !stops.TryGetValue(previous.StopTimes[^1].StopAtcoCode, out var end)
+                    || !stops.TryGetValue(next.StopTimes[0].StopAtcoCode, out var start)
+                    || Polylines.DistanceMeters(end.Lat, end.Lon, start.Lat, start.Lon) > MaxBlockLinkMeters)
+                {
+                    continue;
+                }
+
+                links[new TripRef(previous.TripId, previous.ServiceDate)] = new TripRef(next.TripId, next.ServiceDate);
+            }
+        }
+
+        GuessLinks(trips, stops, Midnight, links);
+        return links;
+    }
+
+    /// <summary>A guessed next trip must leave within this of the previous trip's scheduled arrival; tighter than a block's.</summary>
+    private static readonly TimeSpan MaxGuessGap = TimeSpan.FromMinutes(30);
+
+    /// <summary>
+    /// For trips with no <c>block_id</c> (First York's feed has none): a trip that ends at a terminus is assumed to be followed
+    /// by the earliest trip of the same operator and line that leaves from within 200 m of that terminus soon after it
+    /// arrives, which is the return working. Each trip is claimed by one predecessor, in order of arrival, so buses finishing
+    /// one after another queue for the departures instead of all pointing at the first. A guess is weaker than a block:
+    /// <c>block-audit</c> measures it per operator and <c>InferNextTripOperators</c> switches it off where it fails.
+    /// </summary>
+    private static void GuessLinks(
+        IEnumerable<Trip> trips, IReadOnlyDictionary<string, Stop> stops, Func<DateOnly, DateTimeOffset> midnight,
+        Dictionary<TripRef, TripRef> links)
+    {
+        var unblocked = trips
+            .Where(t => string.IsNullOrEmpty(t.BlockId) && t.StopTimes.Count > 1)
+            .GroupBy(t => (t.Operator, t.Line));
+        foreach (var group in unblocked)
+        {
+            var departing = group
+                .Select(t => (Trip: t, Departs: midnight(t.ServiceDate).AddSeconds(t.StopTimes[0].DepartureSeconds)))
+                .OrderBy(x => x.Departs).ThenBy(x => x.Trip.TripId, StringComparer.Ordinal).ToList();
+            var arriving = group
+                .Select(t => (Trip: t, Arrives: midnight(t.ServiceDate).AddSeconds(t.StopTimes[^1].ArrivalSeconds)))
+                .OrderBy(x => x.Arrives).ThenBy(x => x.Trip.TripId, StringComparer.Ordinal).ToList();
+            var claimed = new HashSet<TripRef>();
+            var from = 0;
+            foreach (var (previous, arrives) in arriving)
+            {
+                // Arrivals only increase, so a departure before this arrival never qualifies for a later one either.
+                while (from < departing.Count && departing[from].Departs < arrives)
+                {
+                    from++;
+                }
+
+                if (!stops.TryGetValue(previous.StopTimes[^1].StopAtcoCode, out var end))
+                {
+                    continue;
+                }
+
+                for (var i = from; i < departing.Count && departing[i].Departs - arrives <= MaxGuessGap; i++)
+                {
+                    var next = departing[i].Trip;
+                    var nextRef = new TripRef(next.TripId, next.ServiceDate);
+                    if (claimed.Contains(nextRef) || next == previous
+                        || !stops.TryGetValue(next.StopTimes[0].StopAtcoCode, out var start)
+                        || Polylines.DistanceMeters(end.Lat, end.Lon, start.Lat, start.Lon) > MaxBlockLinkMeters)
+                    {
+                        continue;
+                    }
+
+                    claimed.Add(nextRef);
+                    links[new TripRef(previous.TripId, previous.ServiceDate)] = nextRef;
+                    break;
+                }
+            }
+        }
     }
 
     private static List<BuiltTrip> BuildTrips(GtfsFeed feed, Dictionary<string, Pattern> patterns)

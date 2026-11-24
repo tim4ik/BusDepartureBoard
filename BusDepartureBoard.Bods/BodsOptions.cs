@@ -15,5 +15,17 @@ public sealed class BodsOptions
     /// <summary>Where the downloaded zip is cached (relative to the working directory).</summary>
     public string GtfsCacheDirectory { get; set; } = "data/gtfs";
 
+    /// <summary>
+    /// NaPTAN stops for one ATCO area, as CSV; <c>{0}</c> is the area code (the first three characters of an ATCO code). A
+    /// public download with no key, rate limited to 200 requests an hour. Empty turns the NaPTAN detail off.
+    /// </summary>
+    public string NaptanUrl { get; set; } = "https://naptan.api.dft.gov.uk/v1/access-nodes?dataFormat=csv&atcoAreaCodes={0}";
+
+    /// <summary>Where the NaPTAN CSVs are cached (relative to the working directory).</summary>
+    public string NaptanCacheDirectory { get; set; } = "data/naptan";
+
+    /// <summary>A cached NaPTAN file younger than this is used without asking again. Stops change slowly.</summary>
+    public TimeSpan NaptanMaxAge { get; set; } = TimeSpan.FromDays(7);
+
     public string? ApiKey { get; set; }
 }

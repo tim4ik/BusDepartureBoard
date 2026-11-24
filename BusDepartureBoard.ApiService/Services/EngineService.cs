@@ -19,7 +19,8 @@ public sealed class EngineService(
     TimeProvider time,
     TimeZoneInfo zone,
     ILogger<EngineService> log,
-    TrackingOptions? tracking = null) : BackgroundService
+    TrackingOptions? tracking = null,
+    PredictionOptions? prediction = null) : BackgroundService
 {
     private static readonly TimeSpan StatsInterval = TimeSpan.FromMinutes(1);
 
@@ -31,7 +32,7 @@ public sealed class EngineService(
         log.LogInformation("Network {Version} loaded for {ServiceDate}: {Stops} stops, {Trips} trips",
             network.Version, network.ServiceDate, network.Stops.Count, network.Trips.Count);
 
-        var engine = new Engine.Engine(network, matcher, predictor, tracking, zone);
+        var engine = new Engine.Engine(network, matcher, predictor, tracking, zone, prediction);
         var minute = new MatchStats();
         var nextLog = time.GetUtcNow() + StatsInterval;
 
@@ -68,13 +69,19 @@ public sealed class EngineService(
                 "pings fresh {FreshPings}, repeats {Repeats}, stale-on-arrival {StaleOnArrival}, future {Future}; " +
                 "attempts matched {OutcomeMatched}, by-line-time {OutcomeLineTime}, no-key {OutcomeNoKey}, no-trip {OutcomeNoTrip}, " +
                 "ambiguous {OutcomeAmbiguous}, off-pattern {OutcomeOffPattern}, trip-taken {OutcomeTripTaken}; " +
-                "off-route {OffRoute}, unmatches {Unmatches}, backward {Backward}, passages {Passages}",
+                "off-route {OffRoute}, unmatches {Unmatches}, backward {Backward}, passages {Passages}; " +
+                "live trips {LiveTrips}, implausible delays {Implausible}, board live {BoardLive}, inferred {BoardInferred}, " +
+                "schedule {BoardSchedule}; inference started {Inferred}, confirmed {Confirmed}, route-change {RouteChange}, " +
+                "depot {Depot}, taken {Taken}, expired {Expired}, lost {InferenceLost}",
                 op, s.MatchRate, s.MatchedVehicles, s.KeyedVehicles, s.FreshVehicles, s.Vehicles,
                 s.FreshPings, s.RepeatsDropped, s.StaleOnArrivalDropped, s.FutureDropped,
                 s.Outcome(MatchOutcome.Matched), s.Outcome(MatchOutcome.MatchedByLineTime), s.Outcome(MatchOutcome.NoKey),
                 s.Outcome(MatchOutcome.NoTrip), s.Outcome(MatchOutcome.Ambiguous), s.Outcome(MatchOutcome.OffPattern),
                 s.Outcome(MatchOutcome.TripTaken),
-                s.OffRoutePings, s.Unmatches, s.BackwardJumps, s.Passages);
+                s.OffRoutePings, s.Unmatches, s.BackwardJumps, s.Passages,
+                s.LiveTrips, s.ImplausibleDelays, s.BoardLive, s.BoardInferred, s.BoardSchedule,
+                s.InferredTrips, s.InferenceConfirmed, s.InferenceRouteChange, s.InferenceDepot, s.InferenceTaken,
+                s.InferenceExpired, s.InferenceLost);
         }
     }
 

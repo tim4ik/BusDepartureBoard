@@ -1,5 +1,6 @@
 using System.Net;
 using BusDepartureBoard.Bods;
+using BusDepartureBoard.Bods.Naptan;
 using BusDepartureBoard.Domain;
 using Microsoft.Extensions.Options;
 
@@ -27,6 +28,12 @@ public static class BodsHttpClientExtensions
         // The GTFS zip is ~230 MB: the standard resilience handler's ~30 s total timeout would kill it, so this client has
         // none. Loaded once at startup, so a failure falls back to the cached zip rather than retrying. The URL holds no secret.
         services.AddHttpClient<GtfsCache>(client => client.Timeout = TimeSpan.FromMinutes(10))
+            .ConfigurePrimaryHttpMessageHandler(CreateDecompressingHandler)
+            .RemoveAllResilienceHandlers();
+
+        // NaPTAN stop detail: small CSVs (a few hundred KB per area) fetched at startup at most weekly. Failure only means the
+        // stops go without a street and indicator, so no retries either.
+        services.AddHttpClient<NaptanCache>(client => client.Timeout = TimeSpan.FromMinutes(2))
             .ConfigurePrimaryHttpMessageHandler(CreateDecompressingHandler)
             .RemoveAllResilienceHandlers();
 #pragma warning restore EXTEXP0001

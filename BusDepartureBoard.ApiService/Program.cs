@@ -30,6 +30,8 @@ builder.Services.AddSingleton(TimeZoneInfo.FindSystemTimeZoneById(
 builder.Services.AddSingleton<INetworkProvider, BodsGtfsProvider>();
 builder.Services.AddSingleton(
     builder.Configuration.GetSection(TrackingOptions.Section).Get<TrackingOptions>() ?? new TrackingOptions());
+builder.Services.AddSingleton(
+    builder.Configuration.GetSection(PredictionOptions.Section).Get<PredictionOptions>() ?? new PredictionOptions());
 builder.Services.AddSingleton<ITripMatcher, LineOriginTimeMatcher>();
 builder.Services.AddSingleton<IEtaPredictor, ScheduleDelayPredictor>();
 builder.Services.AddSingleton<IRawArchive, GzipRawArchive>();

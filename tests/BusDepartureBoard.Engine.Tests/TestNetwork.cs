@@ -41,6 +41,10 @@ internal static class TestNetwork
             cumulative);
     }
 
+    /// <summary>The same, with the stops named by <paramref name="codes"/> instead of S0, S1, ...</summary>
+    public static Pattern MakePattern(string id, (double East, double North)[] polyline, string[] codes, int[] stopVertices) =>
+        MakePattern(id, polyline, stopVertices) with { StopAtcoCodes = codes };
+
     public static Trip MakeTrip(
         string id, Pattern pattern, int departSeconds, TravelDirection? direction = TravelDirection.Outbound,
         string op = "OP", string line = "1")
@@ -49,14 +53,18 @@ internal static class TestNetwork
             .Select((d, i) =>
             {
                 var at = departSeconds + (int)Math.Round(d / MetersPerSecond);
-                return new TripStopTime("S" + i, at, at, IsTimepoint: true);
+                return new TripStopTime(pattern.StopAtcoCodes[i], at, at, IsTimepoint: true);
             })
             .ToArray();
+        // The last stop is where a trip ends: nobody boards there.
+        times[^1] = times[^1] with { CanBoard = false };
         return new Trip(id, op, line, direction, "Terminus", null, null, pattern.Id, Date, times);
     }
 
     /// <summary>A network of the given patterns and trips, with both matcher indexes built the way the loader builds them.</summary>
-    public static Network Build(IEnumerable<Pattern> patterns, IEnumerable<Trip> trips, bool withOriginIndex = true)
+    public static Network Build(
+        IEnumerable<Pattern> patterns, IEnumerable<Trip> trips, bool withOriginIndex = true,
+        IReadOnlyDictionary<TripRef, TripRef>? nextInBlock = null)
     {
         var patternMap = patterns.ToDictionary(p => p.Id);
         var tripMap = new Dictionary<TripRef, Trip>();
@@ -64,6 +72,7 @@ internal static class TestNetwork
         var lines = new Dictionary<LineDepartureKey, List<TripRef>>();
         var stops = new Dictionary<string, Stop>();
         var midnight = new DateTimeOffset(Date.Year, Date.Month, Date.Day, 0, 0, 0, TimeSpan.Zero);
+        var schedule = new Dictionary<string, List<ScheduledDeparture>>();
 
         foreach (var trip in trips)
         {
@@ -76,6 +85,21 @@ internal static class TestNetwork
                 stops[trip.StopTimes[i].StopAtcoCode] = new Stop(trip.StopTimes[i].StopAtcoCode, "Stop", point.Lat, point.Lon);
             }
 
+            for (var i = 0; i < trip.StopTimes.Count; i++)
+            {
+                if (!trip.StopTimes[i].CanBoard)
+                {
+                    continue;
+                }
+
+                if (!schedule.TryGetValue(trip.StopTimes[i].StopAtcoCode, out var at))
+                {
+                    schedule[trip.StopTimes[i].StopAtcoCode] = at = [];
+                }
+
+                at.Add(new ScheduledDeparture(trip, i, midnight.AddSeconds(trip.StopTimes[i].DepartureSeconds)));
+            }
+
             var departure = midnight.AddSeconds(trip.StopTimes[0].DepartureSeconds);
             AddTo(origins, new OriginKey(trip.Operator, trip.Line, trip.StopTimes[0].StopAtcoCode, departure), tripRef);
             AddTo(lines, new LineDepartureKey(trip.Operator, trip.Line, departure), tripRef);
@@ -86,6 +110,11 @@ internal static class TestNetwork
             Version = "test",
             ServiceDate = Date,
             Stops = stops,
+            ScopeStops = stops.Keys.ToHashSet(),
+            ScheduleByStop = schedule.ToDictionary(
+                kv => kv.Key,
+                kv => kv.Value.OrderBy(d => d.At).ThenBy(d => d.Trip.TripId, StringComparer.Ordinal).ToArray()),
+            NextInBlock = nextInBlock ?? new Dictionary<TripRef, TripRef>(),
             Patterns = patternMap,
             Trips = tripMap,
             TripsByOrigin = withOriginIndex

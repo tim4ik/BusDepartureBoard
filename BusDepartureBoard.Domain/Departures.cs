@@ -17,7 +17,8 @@ public sealed record DepartureSnapshot(
     DateTimeOffset GeneratedAt,
     TimeSpan? FeedLag,
     IReadOnlyDictionary<string, IReadOnlyList<Departure>> DeparturesByStop,
-    IReadOnlyList<VehicleView> Vehicles)
+    IReadOnlyList<VehicleView> Vehicles,
+    int LiveTrips = 0)
 {
     public static DepartureSnapshot Empty { get; } = new(
         0, DateTimeOffset.MinValue, null,
@@ -33,4 +34,5 @@ public sealed record VehicleView(
     string? Line,
     TrackState State,
     string? TripId = null,
-    double? DistanceAlongMeters = null);
+    double? DistanceAlongMeters = null,
+    double? DelaySeconds = null);

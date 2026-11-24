@@ -65,17 +65,46 @@ public sealed class VehicleTrack
     /// it got to, so the stops it already passed are not passed again.
     /// </summary>
     public ReleasedTrip? Released { get; set; }
+
+    /// <summary>
+    /// How far the current trip actually advanced: 0 for a trip only seeded, so a seed never sets the resume floor
+    /// (see <see cref="Released"/>). A resumed trip starts from the distance it was released at.
+    /// </summary>
+    public double AdvancedMeters { get; set; }
+
+    /// <summary>
+    /// Set when the bus first comes within reach of its trip's last stop, kept while it waits there (also after its key
+    /// switches to the next trip) and cleared when it drives off. Null away from a terminus.
+    /// </summary>
+    public TerminusArrival? TerminusArrival { get; set; }
 }
 
-/// <summary>Predictor input. Delay is in seconds (positive = late), observed at ObservedAt (the ping's recorded-at).</summary>
-public sealed record TripProgress(Trip Trip, double DistanceAlongRoute, DateTimeOffset ObservedAt, double DelaySeconds);
+/// <summary>The trip just finished, its last stop and the recorded-at time of the ping that first reached it.</summary>
+public sealed record TerminusArrival(TripRef Trip, string StopAtcoCode, DateTimeOffset At);
 
-public enum EtaSource { Live, Schedule }
+/// <summary>
+/// Predictor input. Delay is in seconds (positive = late), observed at ObservedAt (the ping's recorded-at), and computed by
+/// the engine. <paramref name="ReadyAt"/> is the earliest time a bus standing at its origin can leave.
+/// </summary>
+public sealed record TripProgress(
+    Trip Trip,
+    double DistanceAlongRoute,
+    DateTimeOffset ObservedAt,
+    double DelaySeconds,
+    int? SecondsSinceLastPing = null,
+    DateTimeOffset? ReadyAt = null);
+
+/// <summary>
+/// Where a departure's time comes from. <see cref="Inferred"/>: from the bus expected to run the trip next, not from a
+/// bus running it.
+/// </summary>
+public enum EtaSource { Live, Schedule, Inferred }
 
 /// <summary>Predictor output. Uncertainty is empty in the MVP.</summary>
 public sealed record StopEta(
     TripRef Trip,
     string StopAtcoCode,
+    int StopIndex,
     DateTimeOffset Scheduled,
     DateTimeOffset Expected,
     EtaSource Source,

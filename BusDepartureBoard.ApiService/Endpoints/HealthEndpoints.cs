@@ -15,6 +15,8 @@ internal static class HealthEndpoints
         var feedStatus = feed.Current;
         var vehicles = snapshot.Vehicles.Count;
         var matched = snapshot.Vehicles.Count(v => v.State == TrackState.Matched);
+        var departures = snapshot.DeparturesByStop.Values.Sum(list => list.Count);
+        var liveDepartures = snapshot.DeparturesByStop.Values.Sum(list => list.Count(d => d.Source == EtaSource.Live));
 
         return Results.Ok(new HealthDto(
             Generation: snapshot.Generation,
@@ -22,6 +24,8 @@ internal static class HealthEndpoints
             FeedLagSeconds: snapshot.FeedLag?.TotalSeconds,
             Vehicles: vehicles,
             MatchedRatio: vehicles == 0 ? null : (double)matched / vehicles,
+            LiveTrips: snapshot.LiveTrips,
+            LiveShare: departures == 0 ? null : (double)liveDepartures / departures,
             ByOperator: snapshot.Vehicles
                 .GroupBy(v => v.Vehicle.Operator)
                 .OrderBy(g => g.Key, StringComparer.Ordinal)

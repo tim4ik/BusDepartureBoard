@@ -22,6 +22,24 @@ public sealed class OperatorStats
     public int BackwardJumps { get; set; }
     public int Passages { get; set; }
 
+    // Predictions: trips with a live ETA now, and delays too big to believe (a counter).
+    public int LiveTrips { get; set; }
+    public int ImplausibleDelays { get; set; }
+
+    // Departures on the boards now, by where their time comes from.
+    public int BoardLive { get; set; }
+    public int BoardInferred { get; set; }
+    public int BoardSchedule { get; set; }
+
+    // Next-trip inference at a terminus: how many started and how each one ended.
+    public int InferredTrips { get; set; }
+    public int InferenceConfirmed { get; set; }
+    public int InferenceRouteChange { get; set; }
+    public int InferenceDepot { get; set; }
+    public int InferenceTaken { get; set; }
+    public int InferenceExpired { get; set; }
+    public int InferenceLost { get; set; }
+
     // Vehicles now: tracked (not lost), fresh (not stale), fresh with a key, fresh and matched.
     public int Vehicles { get; set; }
     public int FreshVehicles { get; set; }
@@ -45,6 +63,14 @@ public sealed class OperatorStats
         Unmatches += other.Unmatches;
         BackwardJumps += other.BackwardJumps;
         Passages += other.Passages;
+        ImplausibleDelays += other.ImplausibleDelays;
+        InferredTrips += other.InferredTrips;
+        InferenceConfirmed += other.InferenceConfirmed;
+        InferenceRouteChange += other.InferenceRouteChange;
+        InferenceDepot += other.InferenceDepot;
+        InferenceTaken += other.InferenceTaken;
+        InferenceExpired += other.InferenceExpired;
+        InferenceLost += other.InferenceLost;
         for (var i = 0; i < _outcomes.Length; i++)
         {
             _outcomes[i] += other._outcomes[i];
@@ -54,9 +80,14 @@ public sealed class OperatorStats
         FreshVehicles = other.FreshVehicles;
         KeyedVehicles = other.KeyedVehicles;
         MatchedVehicles = other.MatchedVehicles;
+        LiveTrips = other.LiveTrips;
+        BoardLive = other.BoardLive;
+        BoardInferred = other.BoardInferred;
+        BoardSchedule = other.BoardSchedule;
     }
 
-    internal void ClearVehicles() => Vehicles = FreshVehicles = KeyedVehicles = MatchedVehicles = 0;
+    internal void ClearVehicles() =>
+        Vehicles = FreshVehicles = KeyedVehicles = MatchedVehicles = LiveTrips = BoardLive = BoardInferred = BoardSchedule = 0;
 }
 
 /// <summary>Per-operator counts for one tick; <see cref="Add"/> sums ticks for the once-a-minute log line.</summary>

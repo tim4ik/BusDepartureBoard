@@ -14,9 +14,45 @@ public sealed record Departure(
     double? UncertaintySeconds)
 {
     public bool IsLive => Source == "live";
+
+    /// <summary>A bus waiting at the terminus is expected to run the trip (the time is its earliest departure).</summary>
+    public bool IsInferred => Source == "inferred";
+
+    /// <summary>The time to show: minutes while the bus is under 20 minutes away, the clock time after that.</summary>
+    public string DueText(DateTimeOffset now)
+    {
+        var minutes = (int)Math.Ceiling((Expected - now).TotalMinutes);
+        return minutes switch
+        {
+            <= 0 => "Due",
+            < 20 => $"{minutes} min",
+            _ => Expected.ToLocalTime().ToString("HH:mm"),
+        };
+    }
+
+    /// <summary>The timetable time, when the expected time differs from it by a minute or more.</summary>
+    public string? ScheduledNote =>
+        Math.Abs((Expected - Scheduled).TotalSeconds) >= 60 ? $"sched. {Scheduled.ToLocalTime():HH:mm}" : null;
+
+    public string SourceLabel => IsLive ? "live" : IsInferred ? "bus arriving" : "scheduled";
 }
 
-public sealed record StopInfo(string Atco, string Name, double Lat, double Lon);
+public sealed record StopInfo(
+    string Atco, string Name, double Lat, double Lon,
+    string? Indicator = null, string? Street = null, string? Bearing = null, string? Locality = null)
+{
+    /// <summary>What tells this stop from others of the same name: "Stop RE, Station Road, heading N, York".</summary>
+    public string? Detail
+    {
+        get
+        {
+            var parts = new[] { Indicator, Street, Bearing is null ? null : "heading " + Bearing, Locality }
+                .Where(p => !string.IsNullOrWhiteSpace(p));
+            var text = string.Join(", ", parts);
+            return text.Length == 0 ? null : text;
+        }
+    }
+}
 
 /// <summary>Typed client for the read-only BusDepartureBoard.ApiService API (resolved by Aspire service discovery).</summary>
 public sealed class DeparturesApiClient(HttpClient http)
