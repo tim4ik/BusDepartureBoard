@@ -41,6 +41,11 @@ public class EndpointTests : IClassFixture<EndpointTests.Host>
         Assert.Equal(7, health.GetProperty("feedLagSeconds").GetDouble());
         Assert.Equal(2, health.GetProperty("vehicles").GetInt32());
         Assert.Equal(0.5, health.GetProperty("matchedRatio").GetDouble());
+        var byOperator = health.GetProperty("byOperator");
+        Assert.Equal(1, byOperator.GetProperty("FYOR").GetProperty("matched").GetInt32());
+        Assert.Equal(1, byOperator.GetProperty("FYOR").GetProperty("vehicles").GetInt32());
+        Assert.Equal(0, byOperator.GetProperty("EYMS").GetProperty("matched").GetInt32());
+        Assert.Equal(1, byOperator.GetProperty("EYMS").GetProperty("vehicles").GetInt32());
         Assert.Equal("test-20261123-abcd1234", health.GetProperty("networkVersion").GetString());
         Assert.Equal("2026-11-23", health.GetProperty("networkServiceDate").GetString());
         Assert.Equal("2026-11-23", health.GetProperty("gtfsFileDate").GetString());
@@ -138,6 +143,12 @@ public class EndpointTests : IClassFixture<EndpointTests.Host>
         Assert.Equal("6", properties.GetProperty("line").GetString());
         Assert.Equal(90, properties.GetProperty("bearing").GetDouble());
         Assert.Equal("matched", properties.GetProperty("state").GetString());
+        Assert.Equal("bods:t1", properties.GetProperty("tripId").GetString());
+        Assert.Equal(1234.5, properties.GetProperty("distanceAlong").GetDouble());
+
+        var unmatched = all.GetProperty("features")[1].GetProperty("properties");
+        Assert.Equal(JsonValueKind.Null, unmatched.GetProperty("tripId").ValueKind);
+        Assert.Equal(JsonValueKind.Null, unmatched.GetProperty("distanceAlong").ValueKind);
     }
 
     [Fact]

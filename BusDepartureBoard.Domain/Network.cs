@@ -2,12 +2,17 @@ namespace BusDepartureBoard.Domain;
 
 public sealed record Stop(string AtcoCode, string Name, double Lat, double Lon);
 
-/// <summary>Trips with the same stop sequence and shape share one pattern. Polyline is [lat, lon] pairs in order.</summary>
+/// <summary>
+/// Trips with the same stop sequence and shape share one pattern. Polyline is [lat, lon] pairs in order.
+/// <paramref name="Cumulative"/> is the distance to each polyline vertex (first entry 0), kept so a projection does not
+/// recompute it; <paramref name="StopDistances"/> is the distance along the polyline of each stop.
+/// </summary>
 public sealed record Pattern(
     string Id,
     IReadOnlyList<string> StopAtcoCodes,
     IReadOnlyList<(double Lat, double Lon)> Polyline,
-    IReadOnlyList<double> StopDistances);
+    IReadOnlyList<double> StopDistances,
+    double[] Cumulative);
 
 /// <summary>
 /// Stop times are held as service-day seconds (see <see cref="ServiceTime"/>). <paramref name="CanBoard"/> is false
@@ -48,6 +53,9 @@ public readonly record struct ScheduledDeparture(Trip Trip, int StopIndex, DateT
 /// </summary>
 public readonly record struct OriginKey(string Operator, string Line, string OriginStop, DateTimeOffset Departure);
 
+/// <summary>The matcher's fallback key for an origin missing from GTFS: operator, line and origin departure instant only.</summary>
+public readonly record struct LineDepartureKey(string Operator, string Line, DateTimeOffset Departure);
+
 /// <summary>Immutable; one per service date and import.</summary>
 public sealed class Network
 {
@@ -78,6 +86,10 @@ public sealed class Network
     /// <summary>Matcher lookup: trips that leave an origin stop at an instant on a line.</summary>
     public IReadOnlyDictionary<OriginKey, IReadOnlyList<TripRef>> TripsByOrigin { get; init; } =
         new Dictionary<OriginKey, IReadOnlyList<TripRef>>();
+
+    /// <summary>Matcher fallback: trips that leave their origin at an instant on a line, whatever the origin.</summary>
+    public IReadOnlyDictionary<LineDepartureKey, IReadOnlyList<TripRef>> TripsByLineDeparture { get; init; } =
+        new Dictionary<LineDepartureKey, IReadOnlyList<TripRef>>();
 
     /// <summary>The operator's name, or the NOC itself when the feed did not name it.</summary>
     public string OperatorName(string noc) => Operators.GetValueOrDefault(noc, noc);

@@ -222,6 +222,35 @@ public class GtfsLoaderTests
     }
 
     [Fact]
+    public void Line_departure_index_finds_trips_whatever_their_origin()
+    {
+        using var gtfs = new MiniGtfs();
+        var network = gtfs.Load();
+        var departure = new DateTimeOffset(2026, 11, 23, 9, 0, 0, TimeSpan.Zero);
+
+        var byOrigin = network.TripsByOrigin[new OriginKey("FYOR", "4", "450A", departure)];
+        var byLine = network.TripsByLineDeparture[new LineDepartureKey("FYOR", "4", departure)];
+
+        Assert.Equal(byOrigin, byLine);
+        Assert.Equal(network.TripsByOrigin.Values.Sum(r => r.Count), network.TripsByLineDeparture.Values.Sum(r => r.Count));
+    }
+
+    [Fact]
+    public void A_pattern_keeps_the_distance_to_each_polyline_vertex()
+    {
+        using var gtfs = new MiniGtfs();
+        var network = gtfs.Load();
+
+        foreach (var pattern in network.Patterns.Values)
+        {
+            Assert.Equal(pattern.Polyline.Count, pattern.Cumulative.Length);
+            Assert.Equal(0, pattern.Cumulative[0]);
+            Assert.Equal(Polylines.CumulativeMeters(pattern.Polyline), pattern.Cumulative);
+            Assert.True(pattern.StopDistances[^1] <= pattern.Cumulative[^1] + 1);
+        }
+    }
+
+    [Fact]
     public void Summer_time_shifts_local_departures_to_utc()
     {
         using var gtfs = new MiniGtfs(new()

@@ -2,11 +2,14 @@
 // Planned usage: BusDepartureBoard.Replay <archiveDir> <outputDir> [--speed 1|max]
 //
 // Audit usage:   BusDepartureBoard.Replay join-audit <archiveDir | response.xml> <gtfs.zip> [--date yyyy-MM-dd] [--config appsettings.json]
-if (args.Length > 0 && args[0] == "join-audit")
+//                BusDepartureBoard.Replay track-audit <archiveDir> <gtfs.zip> --date yyyy-MM-dd [--vehicle OP:REF ...] [--out dir] [--config appsettings.json]
+if (args.Length > 0 && args[0] is "join-audit" or "track-audit")
 {
     try
     {
-        return await BusDepartureBoard.Replay.JoinAudit.RunAsync(args[1..]);
+        return args[0] == "join-audit"
+            ? await BusDepartureBoard.Replay.JoinAudit.RunAsync(args[1..])
+            : await BusDepartureBoard.Replay.TrackAudit.RunAsync(args[1..]);
     }
     catch (ArgumentException ex)
     {

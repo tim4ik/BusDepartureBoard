@@ -22,6 +22,10 @@ internal static class HealthEndpoints
             FeedLagSeconds: snapshot.FeedLag?.TotalSeconds,
             Vehicles: vehicles,
             MatchedRatio: vehicles == 0 ? null : (double)matched / vehicles,
+            ByOperator: snapshot.Vehicles
+                .GroupBy(v => v.Vehicle.Operator)
+                .OrderBy(g => g.Key, StringComparer.Ordinal)
+                .ToDictionary(g => g.Key, g => new OperatorHealthDto(g.Count(), g.Count(v => v.State == TrackState.Matched))),
             Feed: new FeedHealthDto(
                 feedStatus.LastFetchAt,
                 feedStatus.LastSuccessAt,

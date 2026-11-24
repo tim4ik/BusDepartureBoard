@@ -18,8 +18,11 @@ public sealed class EngineService(
     NetworkHolder networks,
     TimeProvider time,
     TimeZoneInfo zone,
-    ILogger<EngineService> log) : BackgroundService
+    ILogger<EngineService> log,
+    TrackingOptions? tracking = null) : BackgroundService
 {
+    private static readonly TimeSpan StatsInterval = TimeSpan.FromMinutes(1);
+
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
         var serviceDate = ServiceTime.LocalDate(time.GetUtcNow(), zone);
@@ -28,16 +31,47 @@ public sealed class EngineService(
         log.LogInformation("Network {Version} loaded for {ServiceDate}: {Stops} stops, {Trips} trips",
             network.Version, network.ServiceDate, network.Stops.Count, network.Trips.Count);
 
-        var engine = new Engine.Engine(network, matcher, predictor);
+        var engine = new Engine.Engine(network, matcher, predictor, tracking, zone);
+        var minute = new MatchStats();
+        var nextLog = time.GetUtcNow() + StatsInterval;
 
         await foreach (var batch in batches.Reader.ReadAllAsync(stoppingToken))
         {
-            var result = engine.Apply(batch, time.GetUtcNow());
+            var now = time.GetUtcNow();
+            var result = engine.Apply(batch, now);
             snapshots.Publish(result.Snapshot);
             foreach (var passage in result.Passages)
             {
                 await passages.Writer.WriteAsync(passage, stoppingToken);
             }
+
+            minute.Add(result.Stats);
+            if (now >= nextLog)
+            {
+                LogMatchStats(minute);
+                minute.Clear();
+                nextLog = now + StatsInterval;
+            }
+        }
+    }
+
+    /// <summary>One structured line per operator. The match rate is matched over fresh vehicles that carry a key.</summary>
+    private void LogMatchStats(MatchStats stats)
+    {
+        foreach (var (op, s) in stats.ByOperator.OrderBy(kv => kv.Key, StringComparer.Ordinal))
+        {
+            log.LogInformation(
+                "Match {Operator}: rate {MatchRate:P1} ({Matched}/{Keyed} keyed, {Fresh} fresh, {Vehicles} tracked); " +
+                "pings fresh {FreshPings}, repeats {Repeats}, stale-on-arrival {StaleOnArrival}, future {Future}; " +
+                "attempts matched {OutcomeMatched}, by-line-time {OutcomeLineTime}, no-key {OutcomeNoKey}, no-trip {OutcomeNoTrip}, " +
+                "ambiguous {OutcomeAmbiguous}, off-pattern {OutcomeOffPattern}, trip-taken {OutcomeTripTaken}; " +
+                "off-route {OffRoute}, unmatches {Unmatches}, backward {Backward}, passages {Passages}",
+                op, s.MatchRate ?? 0, s.MatchedVehicles, s.KeyedVehicles, s.FreshVehicles, s.Vehicles,
+                s.FreshPings, s.RepeatsDropped, s.StaleOnArrivalDropped, s.FutureDropped,
+                s.Outcome(MatchOutcome.Matched), s.Outcome(MatchOutcome.MatchedByLineTime), s.Outcome(MatchOutcome.NoKey),
+                s.Outcome(MatchOutcome.NoTrip), s.Outcome(MatchOutcome.Ambiguous), s.Outcome(MatchOutcome.OffPattern),
+                s.Outcome(MatchOutcome.TripTaken),
+                s.OffRoutePings, s.Unmatches, s.BackwardJumps, s.Passages);
         }
     }
 
