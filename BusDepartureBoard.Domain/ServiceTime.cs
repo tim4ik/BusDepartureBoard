@@ -13,4 +13,18 @@ public readonly record struct ServiceTime(DateOnly ServiceDate, int Seconds)
         var noonUtc = TimeZoneInfo.ConvertTimeToUtc(localNoon, zone);
         return new DateTimeOffset(noonUtc, TimeSpan.Zero).AddHours(-12).AddSeconds(Seconds);
     }
+
+    /// <summary>
+    /// When <paramref name="date"/>'s service day starts: second 0, which is local midnight except on the two clock-change
+    /// days, where it is noon minus 12 elapsed hours (an hour early in spring, an hour late in autumn).
+    /// </summary>
+    public static DateTimeOffset StartOfDay(DateOnly date, TimeZoneInfo zone) => new ServiceTime(date, 0).ToUtc(zone);
+
+    /// <summary>The service day <c>[From, To)</c>: this date's start to the next date's start, as UTC instants.</summary>
+    public static (DateTimeOffset From, DateTimeOffset To) ClockDay(DateOnly date, TimeZoneInfo zone) =>
+        (StartOfDay(date, zone), StartOfDay(date.AddDays(1), zone));
+
+    /// <summary>The local calendar date at an instant.</summary>
+    public static DateOnly LocalDate(DateTimeOffset at, TimeZoneInfo zone) =>
+        DateOnly.FromDateTime(TimeZoneInfo.ConvertTime(at, zone).DateTime);
 }

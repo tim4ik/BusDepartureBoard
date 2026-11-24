@@ -22,8 +22,8 @@ public sealed class EngineService(
 {
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
-        var serviceDate = DateOnly.FromDateTime(TimeZoneInfo.ConvertTime(time.GetUtcNow(), zone).DateTime);
-        var network = await networkProvider.LoadAsync(serviceDate, stoppingToken);
+        var serviceDate = ServiceTime.LocalDate(time.GetUtcNow(), zone);
+        var network = await LoadNetworkAsync(serviceDate, stoppingToken);
         networks.Publish(network);
         log.LogInformation("Network {Version} loaded for {ServiceDate}: {Stops} stops, {Trips} trips",
             network.Version, network.ServiceDate, network.Stops.Count, network.Trips.Count);
@@ -38,6 +38,23 @@ public sealed class EngineService(
             {
                 await passages.Writer.WriteAsync(passage, stoppingToken);
             }
+        }
+    }
+
+    /// <summary>
+    /// A timetable that cannot be loaded must not stop the host: the poller would stop with it, and the raw archive is
+    /// the one thing that cannot be rebuilt later. So any failure other than shutdown runs on an empty network.
+    /// </summary>
+    private async Task<Network> LoadNetworkAsync(DateOnly serviceDate, CancellationToken ct)
+    {
+        try
+        {
+            return await networkProvider.LoadAsync(serviceDate, ct);
+        }
+        catch (Exception ex) when (!ct.IsCancellationRequested && ex is not OutOfMemoryException)
+        {
+            log.LogError(ex, "Loading the network failed; running with an empty network.");
+            return Network.Empty(serviceDate, "unloaded");
         }
     }
 }

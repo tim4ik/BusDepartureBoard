@@ -1,7 +1,9 @@
 <Solution>
   <Folder Name="/tests/">
+    <Project Path="tests/BusDepartureBoard.ApiService.Tests/BusDepartureBoard.ApiService.Tests.csproj" />
     <Project Path="tests/BusDepartureBoard.Bods.Tests/BusDepartureBoard.Bods.Tests.csproj" />
     <Project Path="tests/BusDepartureBoard.Engine.Tests/BusDepartureBoard.Engine.Tests.csproj" />
+    <Project Path="tests/BusDepartureBoard.Replay.Tests/BusDepartureBoard.Replay.Tests.csproj" />
     <Project Path="tests/BusDepartureBoard.Storage.Tests/BusDepartureBoard.Storage.Tests.csproj" />
   </Folder>
   <Project Path="BusDepartureBoard.ApiService/BusDepartureBoard.ApiService.csproj" />
