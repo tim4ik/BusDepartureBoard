@@ -2,14 +2,16 @@ using BusDepartureBoard.Domain;
 
 namespace BusDepartureBoard.Bods.Gtfs;
 
-/// <summary>One row of stop_times.txt. Times are service-day seconds, or -1 when the feed left them blank.</summary>
+/// <summary>
+/// One row of stop_times.txt. Times are service-day seconds, or -1 when the feed left them blank. <paramref name="CanBoard"/>
+/// is false when <c>pickup_type</c> is 1 (no pickup).
+/// </summary>
 internal readonly record struct RawStopTime(
     string StopId,
     int Sequence,
     int Arrival,
     int Departure,
-    int PickupType,
-    int DropOffType,
+    bool CanBoard,
     bool IsTimepoint);
 
 /// <summary>A trip from trips.txt joined to its route and operator. <see cref="Rows"/> is filled only for kept trips.</summary>
@@ -49,6 +51,31 @@ internal sealed class GtfsLoadStats
 
     /// <summary>In-scope services whose weekly rule ends within a week of the service date.</summary>
     public int ScopeServicesEndingSoon { get; set; }
+
+    /// <summary>
+    /// Counts the services of trips that touch the scope and flags those still running on the service date whose weekly
+    /// rule ends within <see cref="EndingSoonWindow"/> of it.
+    /// </summary>
+    public void RecordScopeServices(IEnumerable<GtfsTripRecord> trips, ServiceCalendar calendar, DateOnly serviceDate)
+    {
+        var endByService = new Dictionary<string, DateOnly?>(StringComparer.Ordinal);
+        foreach (var trip in trips)
+        {
+            if (!trip.TouchesScope)
+            {
+                continue;
+            }
+
+            OperatorsWithScopeTrips.Add(trip.Operator);
+            endByService.TryAdd(trip.ServiceId, calendar.EndDate(trip.ServiceId));
+        }
+
+        var weekOut = serviceDate.AddDays((int)EndingSoonWindow.TotalDays);
+        ScopeServices = endByService.Count(kv => kv.Value is null || kv.Value >= serviceDate);
+        ScopeServicesEndingSoon = endByService.Count(kv => kv.Value is { } end && end >= serviceDate && end <= weekOut);
+    }
+
+    public static readonly TimeSpan EndingSoonWindow = TimeSpan.FromDays(7);
 }
 
 /// <summary>What the reader pulled out of the zip: only what the network builder needs.</summary>

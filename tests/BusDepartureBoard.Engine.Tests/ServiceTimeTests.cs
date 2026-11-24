@@ -36,4 +36,53 @@ public class ServiceTimeTests
         Assert.Equal(new DateTimeOffset(2026, 3, 28, 23, 0, 0, TimeSpan.Zero), new ServiceTime(date, 0).ToUtc(London));
         Assert.Equal(new DateTimeOffset(2026, 3, 29, 23, 0, 0, TimeSpan.Zero), new ServiceTime(date, 24 * 3600).ToUtc(London));
     }
+
+    [Fact]
+    public void A_clock_day_runs_from_this_dates_start_to_the_next()
+    {
+        var (from, to) = ServiceTime.ClockDay(new DateOnly(2026, 11, 25), London);
+        Assert.Equal(new DateTimeOffset(2026, 11, 25, 0, 0, 0, TimeSpan.Zero), from);
+        Assert.Equal(new DateTimeOffset(2026, 11, 26, 0, 0, 0, TimeSpan.Zero), to);
+        Assert.Equal(from, ServiceTime.StartOfDay(new DateOnly(2026, 11, 25), London));
+    }
+
+    [Fact]
+    public void The_local_date_follows_the_zone_not_utc()
+    {
+        // 23:30 UTC on 1 July is 00:30 BST on 2 July.
+        var at = new DateTimeOffset(2026, 7, 1, 23, 30, 0, TimeSpan.Zero);
+        Assert.Equal(new DateOnly(2026, 7, 2), ServiceTime.LocalDate(at, London));
+        Assert.Equal(new DateOnly(2026, 11, 25),
+            ServiceTime.LocalDate(new DateTimeOffset(2026, 11, 25, 23, 30, 0, TimeSpan.Zero), London));
+    }
+
+    [Theory]
+    [InlineData(53.95, -1.05, true)]
+    [InlineData(53.90, -1.20, true)]   // the edges are inside
+    [InlineData(54.03, -1.05, false)]
+    [InlineData(53.95, -0.90, false)]
+    public void The_bounding_box_contains_its_edges(double lat, double lon, bool inside)
+    {
+        var box = new BoundingBox { MinLat = 53.90, MaxLat = 54.02, MinLon = -1.20, MaxLon = -0.98 };
+        Assert.Equal(inside, box.Contains(lat, lon));
+    }
+
+    [Theory]
+    [InlineData("*", null)]
+    [InlineData("", null)]
+    [InlineData("  ", null)]
+    [InlineData("FYOR", new[] { "FYOR" })]
+    [InlineData(" FYOR, EYMS ,FYOR,", new[] { "FYOR", "EYMS" })]
+    public void The_operator_filter_is_null_for_all_operators_and_otherwise_the_listed_nocs(string text, string[]? expected)
+    {
+        var filter = new ScopeOptions { Operators = text }.OperatorFilter();
+        if (expected is null)
+        {
+            Assert.Null(filter);
+        }
+        else
+        {
+            Assert.Equal(expected, filter);
+        }
+    }
 }

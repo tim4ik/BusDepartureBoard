@@ -11,7 +11,10 @@ namespace BusDepartureBoard.Bods.Gtfs;
 /// </summary>
 internal sealed class GtfsTable : IDisposable
 {
+    private const int CancelCheckEvery = 1 << 16;
+
     private readonly CsvDataReader _csv;
+    private int _rowCount;
     private readonly Dictionary<string, int> _columns = new(StringComparer.OrdinalIgnoreCase);
 
     private GtfsTable(CsvDataReader csv)
@@ -62,7 +65,24 @@ internal sealed class GtfsTable : IDisposable
     public int RequiredColumn(string name, string fileName) =>
         Column(name) is var i and >= 0 ? i : throw new InvalidDataException($"{fileName} has no {name} column.");
 
-    public bool Read() => _csv.Read();
+    /// <summary>Rows read so far.</summary>
+    public int RowCount => _rowCount;
+
+    /// <summary>Advances to the next row, checking for cancellation every few thousand rows.</summary>
+    public bool Read(CancellationToken ct = default)
+    {
+        if (!_csv.Read())
+        {
+            return false;
+        }
+
+        if (++_rowCount % CancelCheckEvery == 0)
+        {
+            ct.ThrowIfCancellationRequested();
+        }
+
+        return true;
+    }
 
     public ReadOnlySpan<char> Span(int column) => column < 0 ? default : _csv.GetFieldSpan(column);
 

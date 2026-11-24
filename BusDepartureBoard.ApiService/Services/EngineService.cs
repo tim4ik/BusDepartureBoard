@@ -22,7 +22,7 @@ public sealed class EngineService(
 {
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
-        var serviceDate = DateOnly.FromDateTime(TimeZoneInfo.ConvertTime(time.GetUtcNow(), zone).DateTime);
+        var serviceDate = ServiceTime.LocalDate(time.GetUtcNow(), zone);
         var network = await networkProvider.LoadAsync(serviceDate, stoppingToken);
         networks.Publish(network);
         log.LogInformation("Network {Version} loaded for {ServiceDate}: {Stops} stops, {Trips} trips",

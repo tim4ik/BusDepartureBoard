@@ -265,7 +265,7 @@ public class GtfsLoaderTests
         });
         var stats = new GtfsLoadStats();
         stats.OperatorsWithScopeTrips.UnionWith(["FYOR", "EYMS"]);
-        var warnings = GtfsNetworkLoader.Check(gtfs.Load(), stats);
+        var warnings = GtfsLoadReport.Check(gtfs.Load(), stats);
 
         Assert.Contains(warnings, w => w.Contains("2026-11-10", StringComparison.Ordinal));
         Assert.Contains(warnings, w => w.Contains("EYMS", StringComparison.Ordinal));
@@ -275,7 +275,7 @@ public class GtfsLoaderTests
     public void Check_is_quiet_for_a_fresh_feed()
     {
         using var gtfs = new MiniGtfs();
-        Assert.Empty(GtfsNetworkLoader.Check(gtfs.Load(), new GtfsLoadStats()));
+        Assert.Empty(GtfsLoadReport.Check(gtfs.Load(), new GtfsLoadStats()));
     }
 }
 

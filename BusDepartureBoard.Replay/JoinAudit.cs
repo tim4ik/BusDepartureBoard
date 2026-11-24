@@ -52,7 +52,7 @@ internal static class JoinAudit
         }
 
         // The service date is the (local) date of the pings, unless one is given.
-        var serviceDate = date ?? DateOnly.FromDateTime(TimeZoneInfo.ConvertTime(pings.Min(p => p.RecordedAt), zone).DateTime);
+        var serviceDate = date ?? ServiceTime.LocalDate(pings.Min(p => p.RecordedAt), zone);
         var scope = new ScopeOptions
         {
             BoundingBox = new BoundingBox { MinLat = 53.90, MaxLat = 54.02, MinLon = -1.20, MaxLon = -0.98 },
@@ -195,8 +195,7 @@ internal static class JoinAudit
         }
 
         var archive = new GzipRawArchive(Options.Create(new ArchiveOptions { Directory = source }));
-        var from = new ServiceTime(day, 0).ToUtc(zone);
-        var to = new ServiceTime(day.AddDays(1), 0).ToUtc(zone);
+        var (from, to) = ServiceTime.ClockDay(day, zone);
         await foreach (var (_, body) in archive.ReadAsync(from, to))
         {
             using var stream = new MemoryStream(body, writable: false);

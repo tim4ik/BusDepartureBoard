@@ -1,0 +1,60 @@
+using BusDepartureBoard.Domain;
+
+namespace BusDepartureBoard.ApiService.Endpoints;
+
+// Wire shapes of the API. Times are UTC ISO 8601; the client formats them.
+
+public sealed record OperatorDto(string Noc, string Name);
+
+public sealed record DepartureDto(
+    string TripId,
+    OperatorDto Operator,
+    string Line,
+    string? Destination,
+    DateTimeOffset Scheduled,
+    DateTimeOffset Expected,
+    string Source,
+    int? LastSeenSeconds,
+    double? UncertaintySeconds);
+
+public sealed record StopDto(string Atco, string Name, double Lat, double Lon);
+
+/// <summary>A GeoJSON FeatureCollection of the live vehicles.</summary>
+public sealed record VehicleCollectionDto(string Type, IEnumerable<VehicleFeatureDto> Features);
+
+public sealed record VehicleFeatureDto(string Type, PointDto Geometry, VehiclePropertiesDto Properties);
+
+/// <summary>A GeoJSON point: <c>[lon, lat]</c>.</summary>
+public sealed record PointDto(string Type, double[] Coordinates);
+
+public sealed record VehiclePropertiesDto(string Operator, string Vehicle, string? Line, double? Bearing, string State);
+
+public sealed record FeedHealthDto(
+    DateTimeOffset? LastFetch,
+    DateTimeOffset? LastSuccess,
+    int? LastHttpStatus,
+    string? LastError,
+    int ConsecutiveFailures);
+
+public sealed record HealthDto(
+    long Generation,
+    DateTimeOffset? LastTick,
+    double? FeedLagSeconds,
+    int Vehicles,
+    double? MatchedRatio,
+    FeedHealthDto Feed,
+    string? NetworkVersion,
+    DateOnly? NetworkServiceDate,
+    DateOnly? GtfsFileDate);
+
+/// <summary>Dev only: the schedule half of a board for a whole service day.</summary>
+public sealed record TimetableDto(Stop Stop, DateOnly Date, int Count, IReadOnlyList<TimetableRowDto> Departures);
+
+public sealed record TimetableRowDto(
+    string Time,
+    DateTimeOffset Scheduled,
+    string Line,
+    OperatorDto Operator,
+    string Destination,
+    string TripId,
+    DateOnly ServiceDate);

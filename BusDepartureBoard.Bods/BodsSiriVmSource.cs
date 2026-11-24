@@ -43,10 +43,9 @@ public sealed class BodsSiriVmSource(
         static string N(double v) => v.ToString("0.######", CultureInfo.InvariantCulture);
         var box = scope.BoundingBox;
         var uri = $"{Path}?boundingBox={N(box.MinLon)},{N(box.MinLat)},{N(box.MaxLon)},{N(box.MaxLat)}";
-        var ops = scope.Operators?.Trim();
-        if (!string.IsNullOrEmpty(ops) && ops != "*")
+        if (scope.OperatorFilter() is { } operators)
         {
-            uri += "&operatorRef=" + Uri.EscapeDataString(ops).Replace("%2C", ",", StringComparison.Ordinal);
+            uri += "&operatorRef=" + Uri.EscapeDataString(string.Join(',', operators)).Replace("%2C", ",", StringComparison.Ordinal);
         }
 
         return uri + "&api_key=" + Uri.EscapeDataString(apiKey);
@@ -188,8 +187,7 @@ public sealed class BodsSiriVmSource(
     private void Observe(SiriVmDelivery delivery, int bytes, DateTimeOffset fetchedAt)
     {
         var box = scope.Value.BoundingBox;
-        var outside = delivery.Pings.Count(p =>
-            p.Lat < box.MinLat || p.Lat > box.MaxLat || p.Lon < box.MinLon || p.Lon > box.MaxLon);
+        var outside = delivery.Pings.Count(p => !box.Contains(p.Lat, p.Lon));
         var lag = delivery.Pings.Count == 0 ? (TimeSpan?)null : fetchedAt - delivery.Pings.Max(p => p.RecordedAt);
 
         log.LogInformation(

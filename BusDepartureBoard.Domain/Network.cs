@@ -79,6 +79,12 @@ public sealed class Network
     public IReadOnlyDictionary<OriginKey, IReadOnlyList<TripRef>> TripsByOrigin { get; init; } =
         new Dictionary<OriginKey, IReadOnlyList<TripRef>>();
 
+    /// <summary>The operator's name, or the NOC itself when the feed did not name it.</summary>
+    public string OperatorName(string noc) => Operators.GetValueOrDefault(noc, noc);
+
+    /// <summary>The stops inside the scope box. <see cref="Stops"/> also holds the out-of-box stops of whole trips.</summary>
+    public IEnumerable<Stop> GetScopeStops() => ScopeStops.Select(atco => Stops[atco]);
+
     /// <summary>
     /// Scheduled departures from a stop in <c>[from, to)</c>, in time order. Leaves out stops where a passenger can't
     /// board (set-down only, a trip's last stop). Pure: no clock and no I/O.
