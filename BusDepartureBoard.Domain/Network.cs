@@ -22,13 +22,13 @@ public sealed record TripStopTime(
 
 /// <summary>
 /// One run on one service date. The same timetable on different dates shares <see cref="StopTimes"/>.
-/// <paramref name="Direction"/> is the raw GTFS <c>direction_id</c> (<c>"0"</c>/<c>"1"</c>), not a SIRI value.
+/// <paramref name="Direction"/> is null when the feed gives none or a value other than 0 or 1.
 /// </summary>
 public sealed record Trip(
     string TripId,
     string Operator,
     string Line,
-    string? Direction,
+    TravelDirection? Direction,
     string Headsign,
     string? BlockId,
     string? VehicleJourneyCode,

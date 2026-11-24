@@ -53,17 +53,9 @@ public static class SiriVmParser
         // Names of the open elements, e.g. "Siri/ServiceDelivery/VehicleMonitoringDelivery".
         var path = new List<string>();
 
-        // ReadElementContentAsString already moves past the element, so the next Read must be skipped.
-        var skipRead = false;
-        string Text()
+        var walker = new ElementWalker(reader);
+        while (walker.Advance())
         {
-            skipRead = true;
-            return reader.ReadElementContentAsString();
-        }
-
-        while (skipRead || reader.Read())
-        {
-            skipRead = false;
             if (reader.NodeType == XmlNodeType.EndElement)
             {
                 path.RemoveAt(path.Count - 1);
@@ -96,13 +88,13 @@ public static class SiriVmParser
 
             if (parent == "Siri/ServiceDelivery" && name == "ResponseTimestamp")
             {
-                responseTimestamp = ParseTime(Text(), counters);
+                responseTimestamp = ParseTime(walker.ReadText(), counters);
                 continue;
             }
 
             if (parent == "Siri/ServiceDelivery/VehicleMonitoringDelivery" && name == "ShortestPossibleCycle")
             {
-                cycle = ParseDuration(Text());
+                cycle = ParseDuration(walker.ReadText());
                 continue;
             }
 
@@ -120,6 +112,32 @@ public static class SiriVmParser
         public int NoOffset;
     }
 
+    /// <summary>
+    /// Steps through a reader one node at a time. <see cref="XmlReader.ReadElementContentAsString()"/> already moves past
+    /// the element, so after <see cref="ReadText"/> the next <see cref="Advance"/> must not read again.
+    /// </summary>
+    private sealed class ElementWalker(XmlReader reader)
+    {
+        private bool _alreadyAdvanced;
+
+        public bool Advance()
+        {
+            if (_alreadyAdvanced)
+            {
+                _alreadyAdvanced = false;
+                return true;
+            }
+
+            return reader.Read();
+        }
+
+        public string ReadText()
+        {
+            _alreadyAdvanced = true;
+            return reader.ReadElementContentAsString();
+        }
+    }
+
     private static void ParseActivity(
         XmlReader activity, List<VehiclePing> pings, Dictionary<string, int> skipped, Counters counters)
     {
@@ -127,18 +145,11 @@ public static class SiriVmParser
         string? origin = null, originAimed = null, framedJourney = null, journey = null, block = null;
         string? bearing = null, lat = null, lon = null;
 
-        var skipRead = false;
-        string Text()
-        {
-            skipRead = true;
-            return activity.ReadElementContentAsString();
-        }
-
+        var walker = new ElementWalker(activity);
         var stack = new List<string>();
         activity.Read(); // onto <VehicleActivity>
-        while (skipRead || activity.Read())
+        while (walker.Advance())
         {
-            skipRead = false;
             if (activity.NodeType == XmlNodeType.EndElement)
             {
                 if (stack.Count > 0)
@@ -157,22 +168,22 @@ public static class SiriVmParser
             var rel = stack.Count == 0 ? activity.LocalName : string.Join('/', stack) + "/" + activity.LocalName;
             switch (rel)
             {
-                case "RecordedAtTime": recordedAt = Text(); continue;
-                case Mvj + "OperatorRef": op = Text(); continue;
-                case Mvj + "VehicleRef": vehicle = Text(); continue;
-                case Mvj + "LineRef": line = Text(); continue;
-                case Mvj + "PublishedLineName": lineName = Text(); continue;
-                case Mvj + "DirectionRef": direction = Text(); continue;
-                case Mvj + "OriginRef": origin = Text(); continue;
-                case Mvj + "OriginAimedDepartureTime": originAimed = Text(); continue;
+                case "RecordedAtTime": recordedAt = walker.ReadText(); continue;
+                case Mvj + "OperatorRef": op = walker.ReadText(); continue;
+                case Mvj + "VehicleRef": vehicle = walker.ReadText(); continue;
+                case Mvj + "LineRef": line = walker.ReadText(); continue;
+                case Mvj + "PublishedLineName": lineName = walker.ReadText(); continue;
+                case Mvj + "DirectionRef": direction = walker.ReadText(); continue;
+                case Mvj + "OriginRef": origin = walker.ReadText(); continue;
+                case Mvj + "OriginAimedDepartureTime": originAimed = walker.ReadText(); continue;
                 case Mvj + "FramedVehicleJourneyRef/DatedVehicleJourneyRef":
-                    framedJourney = Text();
+                    framedJourney = walker.ReadText();
                     continue;
-                case Mvj + "VehicleJourneyRef": journey = Text(); continue;
-                case Mvj + "BlockRef": block = Text(); continue;
-                case Mvj + "Bearing": bearing = Text(); continue;
-                case Mvj + "VehicleLocation/Latitude": lat = Text(); continue;
-                case Mvj + "VehicleLocation/Longitude": lon = Text(); continue;
+                case Mvj + "VehicleJourneyRef": journey = walker.ReadText(); continue;
+                case Mvj + "BlockRef": block = walker.ReadText(); continue;
+                case Mvj + "Bearing": bearing = walker.ReadText(); continue;
+                case Mvj + "VehicleLocation/Latitude": lat = walker.ReadText(); continue;
+                case Mvj + "VehicleLocation/Longitude": lon = walker.ReadText(); continue;
             }
 
             if (!activity.IsEmptyElement)

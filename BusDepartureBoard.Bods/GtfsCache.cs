@@ -20,10 +20,12 @@ public sealed class GtfsCache(
 
     private static readonly string[] RequiredEntries = ["stops.txt", "trips.txt", "stop_times.txt"];
 
+    private readonly GtfsCacheValidators _validators =
+        new(Path.Combine(options.Value.GtfsCacheDirectory, FileName + ".validators"), log);
+
     private string CacheDirectory => options.Value.GtfsCacheDirectory;
     public string ZipPath => Path.Combine(CacheDirectory, FileName);
     private string TempPath => ZipPath + ".tmp";
-    private GtfsCacheValidators Validators => new(ZipPath + ".validators", log);
 
     /// <summary>
     /// Brings the cached zip up to date and returns its path, or null when there is no zip at all (not configured, or
@@ -59,7 +61,7 @@ public sealed class GtfsCache(
         using var request = new HttpRequestMessage(HttpMethod.Get, url);
         if (existing is not null)
         {
-            Validators.AddTo(request);
+            _validators.AddTo(request);
         }
 
         var clock = Stopwatch.StartNew();
@@ -82,7 +84,7 @@ public sealed class GtfsCache(
         var bytes = await SaveToTempAsync(response, ct).ConfigureAwait(false);
         VerifyZip(TempPath);
         File.Move(TempPath, ZipPath, overwrite: true);
-        Validators.Save(response);
+        _validators.Save(response);
         log.LogInformation("Downloaded the GTFS zip: {Megabytes:0.0} MB in {Seconds:0.0}s.",
             bytes / (1024.0 * 1024.0), clock.Elapsed.TotalSeconds);
         return ZipPath;

@@ -9,10 +9,10 @@ namespace BusDepartureBoard.Bods.Gtfs;
 /// </summary>
 internal static class StopTimeReader
 {
-    /// <summary>Pass 1: sets <see cref="GtfsTripRecord.TouchesScope"/> on every trip that calls at a scope stop.</summary>
+    /// <summary>Pass 1: sets <see cref="TripFacts.TouchesScope"/> on every trip that calls at a scope stop.</summary>
     public static void MarkTripsTouchingScope(
         ZipArchive zip,
-        Dictionary<string, GtfsTripRecord> trips,
+        Dictionary<string, TripFacts> trips,
         HashSet<string> scopeStops,
         GtfsLoadStats stats,
         CancellationToken ct)
@@ -82,6 +82,8 @@ internal static class StopTimeReader
             var timepointText = table.Span(timepointCol).Trim();
             var isTimepoint = timepointText.IsEmpty || timepointText is not "0";
 
+            // pickup_type 1 is "no pickup". 2 (phone the agency) and 3 (arrange with the driver) are still real
+            // departures a passenger can board, so they stay on the board.
             trip.Rows.Add(new RawStopTime(stopId, sequence, arrival, departure, CanBoard: pickup != 1, isTimepoint));
         }
     }

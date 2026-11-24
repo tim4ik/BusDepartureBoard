@@ -27,9 +27,7 @@ public sealed class BodsSiriVmSource(
     private const int MaxResponseBytes = 64 * 1024 * 1024;
     private static readonly TimeSpan SummaryEvery = TimeSpan.FromMinutes(1);
 
-    private readonly Dictionary<string, int> _operatorPings = [];
-    private DateTimeOffset _lastSummary;
-    private int _batchesSinceSummary;
+    private OperatorPingSummary _summary = new(SummaryEvery, default);
 
     /// <summary>The datafeed path. The trailing slash matters: without it BODS answers 301.</summary>
     internal const string Path = "api/v1/datafeed/";
@@ -64,7 +62,7 @@ public sealed class BodsSiriVmSource(
         var interval = configured;
         var failures = 0;
         var nextDue = time.GetUtcNow();
-        _lastSummary = nextDue;
+        _summary = new OperatorPingSummary(SummaryEvery, nextDue);
 
         while (!ct.IsCancellationRequested)
         {
@@ -108,80 +106,115 @@ public sealed class BodsSiriVmSource(
 
     private sealed record PollResult(PingBatch? Batch, TimeSpan? Cycle);
 
+    private sealed record Fetched(byte[] Body, DateTimeOffset FetchedAt);
+
     /// <summary>One request/archive/parse cycle. A null batch means the poll failed and the caller should back off.</summary>
     private async Task<PollResult> PollOnceAsync(string apiKey, CancellationToken ct)
     {
         var failed = new PollResult(null, null);
-        byte[] body;
-        DateTimeOffset fetchedAt;
+
+        var fetched = await FetchAsync(apiKey, ct).ConfigureAwait(false);
+        if (fetched is null)
+        {
+            return failed;
+        }
+
+        // Archive first so a parser bug never loses data.
+        await ArchiveAsync(fetched).ConfigureAwait(false);
+
+        var delivery = TryParse(fetched, apiKey);
+        if (delivery is null)
+        {
+            return failed;
+        }
+
+        status.RecordSuccess(fetched.FetchedAt, 200);
+        Observe(delivery, fetched.Body.Length, fetched.FetchedAt);
+        return new PollResult(new PingBatch(fetched.FetchedAt, delivery.Pings), delivery.ShortestPossibleCycle);
+    }
+
+    /// <summary>Requests the datafeed and reads the body. Returns null, after recording the failure, if that does not work.</summary>
+    private async Task<Fetched?> FetchAsync(string apiKey, CancellationToken ct)
+    {
         try
         {
             using var response = await http.GetAsync(BuildRelativeUri(scope.Value, apiKey),
                 HttpCompletionOption.ResponseHeadersRead, ct).ConfigureAwait(false);
-            fetchedAt = time.GetUtcNow();
+            var fetchedAt = time.GetUtcNow();
             if (response.StatusCode != HttpStatusCode.OK)
             {
                 // Status only: the URL carries the key.
                 log.LogWarning("BODS datafeed returned HTTP {Status}.", (int)response.StatusCode);
                 status.RecordFailure(fetchedAt, (int)response.StatusCode, $"HTTP {(int)response.StatusCode}");
-                return failed;
+                return null;
             }
 
             if (response.Content.Headers.ContentLength is > MaxResponseBytes)
             {
-                throw new InvalidOperationException("BODS response is larger than the 64 MiB limit.");
+                throw TooLarge();
             }
 
-            await using var input = await response.Content.ReadAsStreamAsync(ct).ConfigureAwait(false);
-            using var output = new MemoryStream();
-            var buffer = new byte[81920];
-            int read;
-            while ((read = await input.ReadAsync(buffer.AsMemory(), ct).ConfigureAwait(false)) != 0)
-            {
-                if (output.Length + read > MaxResponseBytes)
-                {
-                    throw new InvalidOperationException("BODS response is larger than the 64 MiB limit.");
-                }
-
-                await output.WriteAsync(buffer.AsMemory(0, read), ct).ConfigureAwait(false);
-            }
-            body = output.ToArray();
+            return new Fetched(await ReadBodyAsync(response.Content, ct).ConfigureAwait(false), fetchedAt);
         }
         catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested)
         {
             var message = $"{ex.GetType().Name}: {Redact(ex.Message, apiKey)}";
             log.LogWarning("BODS datafeed request failed. {Error}", message);
             status.RecordFailure(time.GetUtcNow(), null, message);
-            return failed;
+            return null;
+        }
+    }
+
+    /// <summary>Reads the whole body, refusing anything over <see cref="MaxResponseBytes"/> even if no length was announced.</summary>
+    private static async Task<byte[]> ReadBodyAsync(HttpContent content, CancellationToken ct)
+    {
+        await using var input = await content.ReadAsStreamAsync(ct).ConfigureAwait(false);
+        using var output = new MemoryStream();
+        var buffer = new byte[81920];
+        int read;
+        while ((read = await input.ReadAsync(buffer.AsMemory(), ct).ConfigureAwait(false)) != 0)
+        {
+            if (output.Length + read > MaxResponseBytes)
+            {
+                throw TooLarge();
+            }
+
+            await output.WriteAsync(buffer.AsMemory(0, read), ct).ConfigureAwait(false);
         }
 
-        // Archive first so a parser bug never loses data. An archive failure must not stop the live feed.
+        return output.ToArray();
+    }
+
+    private static InvalidOperationException TooLarge() => new("BODS response is larger than the 64 MiB limit.");
+
+    /// <summary>An archive failure must not stop the live feed.</summary>
+    private async Task ArchiveAsync(Fetched fetched)
+    {
         try
         {
-            await archive.AppendAsync(fetchedAt, body).ConfigureAwait(false);
+            await archive.AppendAsync(fetched.FetchedAt, fetched.Body).ConfigureAwait(false);
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
-            log.LogError(ex, "Failed to archive a {Bytes}-byte BODS response.", body.Length);
+            log.LogError(ex, "Failed to archive a {Bytes}-byte BODS response.", fetched.Body.Length);
         }
+    }
 
-        SiriVmDelivery delivery;
+    /// <summary>Parses the response. Returns null, after recording the failure, if it is not valid SIRI-VM.</summary>
+    private SiriVmDelivery? TryParse(Fetched fetched, string apiKey)
+    {
         try
         {
-            using var stream = new MemoryStream(body, writable: false);
-            delivery = SiriVmParser.Parse(stream);
+            using var stream = new MemoryStream(fetched.Body, writable: false);
+            return SiriVmParser.Parse(stream);
         }
         catch (Exception ex) when (ex is System.Xml.XmlException or InvalidOperationException or FormatException)
         {
             var message = $"{ex.GetType().Name}: {Redact(ex.Message, apiKey)}";
-            log.LogError("Could not parse a {Bytes}-byte BODS response (archived). {Error}", body.Length, message);
-            status.RecordFailure(fetchedAt, 200, "parse failed: " + message);
-            return failed;
+            log.LogError("Could not parse a {Bytes}-byte BODS response (archived). {Error}", fetched.Body.Length, message);
+            status.RecordFailure(fetched.FetchedAt, 200, "parse failed: " + message);
+            return null;
         }
-
-        status.RecordSuccess(fetchedAt, 200);
-        Observe(delivery, body.Length, fetchedAt);
-        return new PollResult(new PingBatch(fetchedAt, delivery.Pings), delivery.ShortestPossibleCycle);
     }
 
     private void Observe(SiriVmDelivery delivery, int bytes, DateTimeOffset fetchedAt)
@@ -218,20 +251,10 @@ public sealed class BodsSiriVmSource(
             log.LogWarning("BODS returned no pings at a busy time; check the bounding box and operator filter.");
         }
 
-        foreach (var ping in delivery.Pings)
+        _summary.Add(delivery.Pings);
+        if (_summary.TryTake(fetchedAt, out var batches, out var operators))
         {
-            _operatorPings[ping.Vehicle.Operator] = _operatorPings.GetValueOrDefault(ping.Vehicle.Operator) + 1;
-        }
-
-        _batchesSinceSummary++;
-        if (fetchedAt - _lastSummary >= SummaryEvery)
-        {
-            log.LogInformation("BODS pings per operator over {Batches} batches: {Operators}",
-                _batchesSinceSummary,
-                string.Join(", ", _operatorPings.OrderByDescending(kv => kv.Value).Select(kv => $"{kv.Key}={kv.Value}")));
-            _operatorPings.Clear();
-            _batchesSinceSummary = 0;
-            _lastSummary = fetchedAt;
+            log.LogInformation("BODS pings per operator over {Batches} batches: {Operators}", batches, operators);
         }
     }
 

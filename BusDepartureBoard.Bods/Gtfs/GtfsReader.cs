@@ -33,7 +33,7 @@ internal static class GtfsReader
         // 4. stop_times pass 1: which trips touch the box.
         StopTimeReader.MarkTripsTouchingScope(zip, trips, scopeStops, stats, ct);
         stats.RecordScopeServices(trips.Values, calendar, window.Current);
-        var kept = trips.Values.Where(t => t.Active && t.TouchesScope).ToList();
+        var kept = trips.Values.Select(t => t.KeptRecord).OfType<GtfsTripRecord>().ToList();
 
         // 5. stop_times pass 2: the rows of those trips, whole trips (their out-of-box stops too).
         StopTimeReader.ReadKeptRows(zip, kept, stops, stats, ct);

@@ -130,7 +130,7 @@ public class GtfsLoaderTests
 
         Assert.Equal("FYOR", t1.Operator);          // agency_noc, which is SIRI's OperatorRef
         Assert.Equal("4", t1.Line);
-        Assert.Equal("0", t1.Direction);            // raw GTFS direction_id
+        Assert.Equal(TravelDirection.Outbound, t1.Direction); // direction_id 0
         Assert.Equal("blk1", t1.BlockId);
         Assert.Equal("VJ1", t1.VehicleJourneyCode);
         Assert.Null(Find(network, "tail", new DateOnly(2026, 11, 22)).BlockId);
@@ -158,6 +158,56 @@ public class GtfsLoaderTests
 
         Assert.Empty(network.ScheduledDepartures("nonexistent", day, day.AddDays(1)));
         Assert.Empty(network.ScheduledDepartures("450B", day.AddDays(1), day));
+    }
+
+    [Fact]
+    public void Directions_map_from_direction_id_and_blank_means_unknown()
+    {
+        using var gtfs = new MiniGtfs();
+        var network = gtfs.Load();
+
+        Assert.Equal(TravelDirection.Outbound, Find(network, "t1", MiniGtfs.Monday).Direction);
+        Assert.Equal(TravelDirection.Inbound, Find(network, "tail", new DateOnly(2026, 11, 22)).Direction);
+
+        using var blank = new MiniGtfs(new()
+        {
+            ["trips.txt"] = """
+                route_id,service_id,trip_id,trip_headsign,direction_id,block_id,shape_id,vehicle_journey_code
+                r1,wd,t1,City Centre,,blk1,s1,VJ1
+                """,
+        });
+        Assert.Null(Find(blank.Load(), "t1", MiniGtfs.Monday).Direction);
+    }
+
+    [Fact]
+    public void Phone_and_arrange_with_driver_stops_can_still_be_boarded()
+    {
+        using var gtfs = new MiniGtfs(new()
+        {
+            ["stop_times.txt"] = """
+                trip_id,arrival_time,departure_time,stop_id,stop_sequence,pickup_type,drop_off_type,timepoint
+                t1,08:00:00,08:00:00,450A,1,0,0,1
+                t1,08:20:00,08:20:00,450B,2,2,0,1
+                t1,08:30:00,08:30:00,450C,3,3,0,1
+                t1,08:50:00,08:50:00,450D,4,0,0,1
+                """,
+        });
+        var network = gtfs.Load();
+        var day = new DateTimeOffset(2026, 11, 23, 0, 0, 0, TimeSpan.Zero);
+
+        Assert.Single(network.ScheduledDepartures("450B", day, day.AddDays(1)));
+        Assert.Single(network.ScheduledDepartures("450C", day, day.AddDays(1)));
+    }
+
+    [Fact]
+    public void The_version_identifies_the_zip_contents_without_depending_on_when_it_was_written()
+    {
+        using var first = new MiniGtfs();
+        using var same = new MiniGtfs();
+        using var changed = new MiniGtfs(new() { ["feed_info.txt"] = "feed_publisher_name,feed_version\nBODS,20261123_050000\n" });
+
+        Assert.Equal(first.Load().Version, same.Load().Version);
+        Assert.NotEqual(first.Load().Version, changed.Load().Version);
     }
 
     [Fact]
@@ -303,6 +353,41 @@ public class PolylineTests
         Assert.Equal(0, distances[0], 0);
         Assert.True(distances[1] > 0 && distances[1] < distances[2]);
         Assert.Equal(Polylines.CumulativeMeters(loop)[4], distances[2], 0); // the second visit is the end of the loop
+    }
+
+    [Fact]
+    public void A_minimum_distance_past_the_end_of_the_line_stays_at_the_end()
+    {
+        var cumulative = Polylines.CumulativeMeters(Line);
+        var p = Polylines.Project(Line, cumulative, 54.0, -0.99, minAlongMeters: cumulative[^1] + 100);
+
+        Assert.Equal(Line.Length - 2, p.Segment);
+        Assert.Equal(cumulative[^1], p.AlongMeters, 6);
+    }
+
+    [Fact]
+    public void A_point_behind_the_minimum_distance_is_held_at_it_rather_than_moved_back()
+    {
+        var cumulative = Polylines.CumulativeMeters(Line);
+        // The point sits at the start of the line, but the vehicle is known to be at least one segment along.
+        var p = Polylines.Project(Line, cumulative, 54.0, -1.0, minAlongMeters: cumulative[1]);
+
+        Assert.Equal(cumulative[1], p.AlongMeters, 6);
+    }
+
+    [Fact]
+    public void A_line_of_one_point_projects_to_that_point()
+    {
+        var p = Polylines.Project([(54.0, -1.0)], [0], 54.001, -1.0);
+
+        Assert.Equal((0, 0), (p.Segment, p.AlongMeters));
+        Assert.Equal(111, p.OffsetMeters, 0);
+    }
+
+    [Fact]
+    public void An_empty_line_is_rejected()
+    {
+        Assert.Throws<ArgumentException>(() => Polylines.Project([], [], 54.0, -1.0));
     }
 
     [Fact]

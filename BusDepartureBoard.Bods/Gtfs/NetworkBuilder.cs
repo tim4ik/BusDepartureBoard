@@ -112,7 +112,7 @@ internal static class NetworkBuilder
                 TripId: GtfsTripId.From(record.TripId),
                 Operator: record.Operator,
                 Line: record.Line,
-                Direction: record.DirectionId,
+                Direction: TravelDirections.FromGtfs(record.DirectionId),
                 Headsign: built.Headsign,
                 BlockId: record.BlockId,
                 VehicleJourneyCode: record.VehicleJourneyCode,

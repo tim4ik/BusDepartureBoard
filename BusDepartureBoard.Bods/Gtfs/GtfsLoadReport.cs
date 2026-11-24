@@ -77,7 +77,7 @@ internal static class GtfsLoadReport
         if (stats.ScopeServices > 0 &&
             (double)stats.ScopeServicesEndingSoon / stats.ScopeServices > EndingSoonWarnFraction)
         {
-            warnings.Add($"{stats.ScopeServicesEndingSoon} of {stats.ScopeServices} in-scope services end within 7 days of the service date.");
+            warnings.Add($"{stats.ScopeServicesEndingSoon} of {stats.ScopeServices} in-scope services end within {GtfsLoadStats.EndingSoonDays} days of the service date.");
         }
 
         if (stats.UnknownStopRows > 0)

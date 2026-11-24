@@ -1,3 +1,5 @@
+using System.Diagnostics;
+
 namespace BusDepartureBoard.Domain;
 
 /// <summary>Where a point lands on a polyline: the segment, the distance along the line, and how far off it is.</summary>
@@ -38,6 +40,8 @@ public static class Polylines
     /// Projects a point onto the nearest part of the line at or after <paramref name="minAlongMeters"/>. When several
     /// segments are about equally close (a loop that passes the same place twice) the earliest one wins, within
     /// <paramref name="toleranceMeters"/>, so the result moves forward along the route instead of jumping ahead.
+    /// A projection that lands behind <paramref name="minAlongMeters"/> is not a move forward, so those count only when
+    /// no segment lands forward of it. Allocation-free: it runs once per vehicle per tick.
     /// </summary>
     public static PolylineProjection Project(
         IReadOnlyList<(double Lat, double Lon)> line,
@@ -58,10 +62,10 @@ public static class Polylines
         }
 
         var cosLat = Math.Cos(lat * Math.PI / 180.0);
-        // A projection that lands behind minAlong is not a move forward; keep those only as a last resort.
-        var forward = new List<PolylineProjection>();
-        var behind = new List<PolylineProjection>();
+        var forwardFloor = minAlongMeters - toleranceMeters;
 
+        // Pass 1: how close the nearest forward segment is, and the nearest one behind as a last resort.
+        double nearestForward = double.PositiveInfinity, nearestBehind = double.PositiveInfinity;
         for (var i = 0; i < line.Count - 1; i++)
         {
             if (cumulative[i + 1] < minAlongMeters)
@@ -69,44 +73,61 @@ public static class Polylines
                 continue;
             }
 
-            // Segment in a local frame centred on the point, so the point is the origin.
-            var ax = (line[i].Lon - lon) * cosLat * MetersPerDegree;
-            var ay = (line[i].Lat - lat) * MetersPerDegree;
-            var bx = (line[i + 1].Lon - lon) * cosLat * MetersPerDegree;
-            var by = (line[i + 1].Lat - lat) * MetersPerDegree;
-            var dx = bx - ax;
-            var dy = by - ay;
-            var lengthSquared = dx * dx + dy * dy;
-            var t = lengthSquared <= 0 ? 0 : Math.Clamp(-(ax * dx + ay * dy) / lengthSquared, 0, 1);
-            var px = ax + t * dx;
-            var py = ay + t * dy;
-            var offset = Math.Sqrt(px * px + py * py);
-            var along = cumulative[i] + t * (cumulative[i + 1] - cumulative[i]);
-
-            var candidate = new PolylineProjection(i, Math.Max(along, minAlongMeters), offset);
-            (along >= minAlongMeters - toleranceMeters ? forward : behind).Add(candidate);
-        }
-
-        var candidates = forward.Count > 0 ? forward : behind;
-        var best = candidates.Count == 0 ? 0 : candidates.Min(c => c.OffsetMeters);
-
-        if (candidates.Count == 0)
-        {
-            // minAlong is past the end of the line: stay at the end.
-            var last = line[^1];
-            return new PolylineProjection(line.Count - 2, cumulative[^1],
-                DistanceMeters(last.Lat, last.Lon, lat, lon));
-        }
-
-        foreach (var candidate in candidates)
-        {
-            if (candidate.OffsetMeters <= best + toleranceMeters)
+            var candidate = ProjectOntoSegment(line, cumulative, i, lat, lon, cosLat);
+            if (candidate.AlongMeters >= forwardFloor)
             {
-                return candidate;
+                nearestForward = Math.Min(nearestForward, candidate.OffsetMeters);
+            }
+            else
+            {
+                nearestBehind = Math.Min(nearestBehind, candidate.OffsetMeters);
             }
         }
 
-        return candidates[0]; // unreachable: the best candidate always satisfies the test
+        var useForward = !double.IsPositiveInfinity(nearestForward);
+        if (!useForward && double.IsPositiveInfinity(nearestBehind))
+        {
+            // minAlong is past the end of the line: stay at the end.
+            var last = line[^1];
+            return new PolylineProjection(line.Count - 2, cumulative[^1], DistanceMeters(last.Lat, last.Lon, lat, lon));
+        }
+
+        // Pass 2: the earliest segment in the chosen group that is within tolerance of its nearest.
+        var limit = (useForward ? nearestForward : nearestBehind) + toleranceMeters;
+        for (var i = 0; i < line.Count - 1; i++)
+        {
+            if (cumulative[i + 1] < minAlongMeters)
+            {
+                continue;
+            }
+
+            var candidate = ProjectOntoSegment(line, cumulative, i, lat, lon, cosLat);
+            if ((candidate.AlongMeters >= forwardFloor) == useForward && candidate.OffsetMeters <= limit)
+            {
+                return candidate with { AlongMeters = Math.Max(candidate.AlongMeters, minAlongMeters) };
+            }
+        }
+
+        // The segment that set the nearest distance always passes the test above.
+        throw new UnreachableException();
+    }
+
+    /// <summary>Projection onto one segment, in a local frame centred on the point so the point is the origin.</summary>
+    private static PolylineProjection ProjectOntoSegment(
+        IReadOnlyList<(double Lat, double Lon)> line, double[] cumulative, int segment, double lat, double lon, double cosLat)
+    {
+        var ax = (line[segment].Lon - lon) * cosLat * MetersPerDegree;
+        var ay = (line[segment].Lat - lat) * MetersPerDegree;
+        var bx = (line[segment + 1].Lon - lon) * cosLat * MetersPerDegree;
+        var by = (line[segment + 1].Lat - lat) * MetersPerDegree;
+        var dx = bx - ax;
+        var dy = by - ay;
+        var lengthSquared = dx * dx + dy * dy;
+        var t = lengthSquared <= 0 ? 0 : Math.Clamp(-(ax * dx + ay * dy) / lengthSquared, 0, 1);
+        var px = ax + t * dx;
+        var py = ay + t * dy;
+        var along = cumulative[segment] + t * (cumulative[segment + 1] - cumulative[segment]);
+        return new PolylineProjection(segment, along, Math.Sqrt(px * px + py * py));
     }
 
     /// <summary>

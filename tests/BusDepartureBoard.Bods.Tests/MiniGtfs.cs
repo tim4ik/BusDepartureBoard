@@ -1,5 +1,6 @@
 using System.IO.Compression;
 using System.Text;
+using BusDepartureBoard.Bods.Gtfs;
 using BusDepartureBoard.Domain;
 using Microsoft.Extensions.Logging.Abstractions;
 
@@ -46,7 +47,7 @@ internal sealed class MiniGtfs : IDisposable
     }
 
     public Network Load(DateOnly? date = null, ScopeOptions? scope = null) =>
-        Bods.Gtfs.GtfsNetworkLoader.Load(ZipPath, date ?? Monday, scope ?? York, London, NullLogger.Instance);
+        GtfsNetworkLoader.Load(ZipPath, date ?? Monday, scope ?? York, London, NullLogger.Instance);
 
     public void Dispose()
     {

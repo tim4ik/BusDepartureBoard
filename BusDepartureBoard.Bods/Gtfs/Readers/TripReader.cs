@@ -5,7 +5,7 @@ namespace BusDepartureBoard.Bods.Gtfs;
 /// <summary>trips.txt: every trip of an in-scope operator, with detail kept only for those that run in the window.</summary>
 internal static class TripReader
 {
-    public static Dictionary<string, GtfsTripRecord> Read(
+    public static Dictionary<string, TripFacts> Read(
         ZipArchive zip,
         Dictionary<string, Route> routes,
         ServiceCalendar calendar,
@@ -14,7 +14,7 @@ internal static class TripReader
         GtfsLoadStats stats,
         CancellationToken ct)
     {
-        var trips = new Dictionary<string, GtfsTripRecord>(StringComparer.Ordinal);
+        var trips = new Dictionary<string, TripFacts>(StringComparer.Ordinal);
         var activeByService = new Dictionary<string, bool>(StringComparer.Ordinal);
         var windowDates = window.Dates;
 
@@ -46,18 +46,24 @@ internal static class TripReader
 
             var id = table.Text(tripId);
             // Detail is kept only for trips that can be loaded; the others only feed the freshness checks.
-            trips[id] = new GtfsTripRecord
+            trips[id] = new TripFacts
             {
-                TripId = id,
                 ServiceId = service,
                 Operator = route.Operator,
-                Line = route.Line,
-                Active = active,
-                Headsign = active ? table.Text(headsign).Trim() : "",
-                DirectionId = active ? NullIfBlank(table.Text(direction)) : null,
-                BlockId = active ? NullIfBlank(table.Text(block)) : null,
-                ShapeId = active ? NullIfBlank(table.Text(shape)) : null,
-                VehicleJourneyCode = active ? NullIfBlank(table.Text(journeyCode)) : null,
+                Record = active
+                    ? new GtfsTripRecord
+                    {
+                        TripId = id,
+                        ServiceId = service,
+                        Operator = route.Operator,
+                        Line = route.Line,
+                        Headsign = table.Text(headsign).Trim(),
+                        DirectionId = NullIfBlank(table.Text(direction)),
+                        BlockId = NullIfBlank(table.Text(block)),
+                        ShapeId = NullIfBlank(table.Text(shape)),
+                        VehicleJourneyCode = NullIfBlank(table.Text(journeyCode)),
+                    }
+                    : null,
             };
         }
 

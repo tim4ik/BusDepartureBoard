@@ -1,7 +1,7 @@
 // Replay console: archive -> Engine with a fake clock. Passages and predictions go to a separate output directory.
 // Planned usage: BusDepartureBoard.Replay <archiveDir> <outputDir> [--speed 1|max]
 //
-// Audit usage:   BusDepartureBoard.Replay join-audit <archiveDir | response.xml> <gtfs.zip> [--date yyyy-MM-dd]
+// Audit usage:   BusDepartureBoard.Replay join-audit <archiveDir | response.xml> <gtfs.zip> [--date yyyy-MM-dd] [--config appsettings.json]
 if (args.Length > 0 && args[0] == "join-audit")
 {
     try

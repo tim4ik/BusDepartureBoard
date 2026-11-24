@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using BusDepartureBoard.Bods.Gtfs;
 using BusDepartureBoard.Domain;
 using Microsoft.Extensions.Logging.Abstractions;
 using Xunit.Abstractions;
@@ -40,8 +41,7 @@ public class RealGtfsTests(ITestOutputHelper output)
         var scope = new ScopeOptions { BoundingBox = MiniGtfs.York.BoundingBox };
 
         var clock = Stopwatch.StartNew();
-        var network = BusDepartureBoard.Bods.Gtfs.GtfsNetworkLoader.Load(zip, date, scope, MiniGtfs.London,
-            NullLogger.Instance);
+        var network = GtfsNetworkLoader.Load(zip, date, scope, MiniGtfs.London, NullLogger.Instance);
         output.WriteLine($"{network.Version}: {network.ScopeStops.Count} scope stops, {network.Trips.Count} trips, " +
             $"{network.Patterns.Count} patterns in {clock.Elapsed.TotalSeconds:0.0}s");
 
