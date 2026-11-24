@@ -1,5 +1,9 @@
 namespace BusDepartureBoard.Domain;
 
+/// <summary>
+/// One call on a stop's board. <paramref name="StopIndex"/> is the call's index in the trip's stops, which tells the two calls
+/// of a route that serves the stop twice apart.
+/// </summary>
 public sealed record Departure(
     string TripId,
     string Operator,
@@ -9,7 +13,8 @@ public sealed record Departure(
     DateTimeOffset Expected,
     EtaSource Source,
     int? LastSeenSeconds,
-    double? UncertaintySeconds);
+    double? UncertaintySeconds,
+    int? StopIndex = null);
 
 /// <summary>Immutable; replaced each tick. Generation increments per snapshot and feeds the ETag.</summary>
 public sealed record DepartureSnapshot(

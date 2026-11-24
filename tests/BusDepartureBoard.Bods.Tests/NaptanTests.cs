@@ -188,6 +188,36 @@ public sealed class NaptanTests : IDisposable
         }
     }
 
+    /// <summary>Never answers until the request is cancelled, like a hung server.</summary>
+    private sealed class HangingHandler : HttpMessageHandler
+    {
+        protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
+        {
+            await Task.Delay(Timeout.Infinite, ct);
+            throw new InvalidOperationException("unreachable");
+        }
+    }
+
+    [Fact]
+    public async Task A_hung_server_holds_the_load_up_for_the_budget_only_and_once_for_all_areas()
+    {
+        var cache = new NaptanCache(
+            new HttpClient(new HangingHandler()),
+            Options.Create(new BodsOptions
+            {
+                NaptanUrl = "https://example.org/naptan?area={0}",
+                NaptanCacheDirectory = _dir,
+                NaptanLoadBudget = TimeSpan.FromMilliseconds(300),
+            }),
+            new FakeTimeProvider(DateTimeOffset.UtcNow), NullLogger<NaptanCache>.Instance);
+        var clock = System.Diagnostics.Stopwatch.StartNew();
+
+        var stops = await cache.LoadAsync(["329", "450", "370"], CancellationToken.None);
+
+        Assert.Empty(stops);
+        Assert.True(clock.Elapsed < TimeSpan.FromSeconds(5), $"{clock.Elapsed}"); // three areas in turn would be 900 ms or more
+    }
+
     [Fact]
     public async Task With_no_file_and_a_failing_download_there_is_simply_no_detail()
     {

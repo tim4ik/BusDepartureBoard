@@ -199,3 +199,43 @@ public class BoardAuditTests
         Assert.Contains("next trip in block    100.0%", output.ToString());
     }
 }
+
+/// <summary><see cref="StopSummary"/> over hand-made records.</summary>
+public class StopSummaryTests
+{
+    private static readonly DateTimeOffset Eight = new(2026, 11, 25, 8, 0, 0, TimeSpan.Zero);
+
+    [Fact]
+    public void A_later_call_of_a_route_serving_the_stop_twice_is_not_lingering_after_the_first_calls_passage()
+    {
+        var record = new StopBoardRecord("X");
+        for (var tick = 0; tick < 3; tick++)
+        {
+            var at = Eight.AddMinutes(tick);
+            if (tick < 1)
+            {
+                record.Observations.Add(new BoardObservation(tick, at, "T", Eight.AddMinutes(1), Eight.AddMinutes(1), EtaSource.Live, 0));
+            }
+
+            record.Observations.Add(new BoardObservation(tick, at, "T", Eight.AddMinutes(20), Eight.AddMinutes(20), EtaSource.Live, 12));
+        }
+
+        record.Passages.Add(new BoardPassage("T", Eight.AddMinutes(1), Eight.AddMinutes(1), 1, 0));
+
+        var summary = StopSummary.From(record);
+
+        Assert.Equal(0, summary.LingeringObservations);
+        Assert.Equal(0, summary.Jumps); // the two calls are 19 minutes apart, not a jump
+    }
+
+    [Fact]
+    public void The_passed_call_still_on_the_board_after_its_passage_is_lingering()
+    {
+        var record = new StopBoardRecord("X");
+        record.Observations.Add(new BoardObservation(0, Eight, "T", Eight.AddMinutes(1), Eight.AddMinutes(1), EtaSource.Live, 0));
+        record.Observations.Add(new BoardObservation(2, Eight.AddMinutes(2), "T", Eight.AddMinutes(1), Eight.AddMinutes(2), EtaSource.Schedule, 0));
+        record.Passages.Add(new BoardPassage("T", Eight.AddMinutes(1), Eight.AddMinutes(1), 1, 0));
+
+        Assert.Equal(1, StopSummary.From(record).LingeringObservations);
+    }
+}

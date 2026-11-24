@@ -24,6 +24,9 @@ public sealed class EngineService(
 {
     private static readonly TimeSpan StatsInterval = TimeSpan.FromMinutes(1);
 
+    /// <summary>How long to wait before trying again after a new service day's network came back empty.</summary>
+    public static readonly TimeSpan ReloadRetry = TimeSpan.FromMinutes(15);
+
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
         var serviceDate = ServiceTime.LocalDate(time.GetUtcNow(), zone);
@@ -36,9 +39,45 @@ public sealed class EngineService(
         var minute = new MatchStats();
         var nextLog = time.GetUtcNow() + StatsInterval;
 
+        // A network holds one service day (and the edges of the days either side), so a new local date needs a new one.
+        // It loads beside the loop, which keeps ticking on the old network until the new one is ready. A network that came
+        // up empty (the load failed) is retried the same way.
+        Task<Network>? reload = null;
+        var reloadDate = serviceDate;
+        var retryAt = network.Trips.Count == 0 ? time.GetUtcNow() + ReloadRetry : DateTimeOffset.MinValue;
+
         await foreach (var batch in batches.Reader.ReadAllAsync(stoppingToken))
         {
             var now = time.GetUtcNow();
+            var today = ServiceTime.LocalDate(now, zone);
+            if (reload is null && (today != serviceDate || network.Trips.Count == 0) && now >= retryAt)
+            {
+                reloadDate = today;
+                reload = LoadNetworkAsync(today, stoppingToken);
+            }
+
+            if (reload is { IsCompleted: true })
+            {
+                var next = await reload;
+                reload = null;
+                if (next.Trips.Count == 0)
+                {
+                    // Yesterday's network still has today's early trips; an empty one has nothing. Try again later.
+                    log.LogWarning("Reloading the network for {ServiceDate} gave no trips; keeping {Version} and retrying in {Retry}.",
+                        reloadDate, network.Version, ReloadRetry);
+                    retryAt = now + ReloadRetry;
+                }
+                else
+                {
+                    network = next;
+                    serviceDate = reloadDate;
+                    engine.SetNetwork(network);
+                    networks.Publish(network);
+                    log.LogInformation("Network {Version} loaded for {ServiceDate}: {Stops} stops, {Trips} trips",
+                        network.Version, network.ServiceDate, network.Stops.Count, network.Trips.Count);
+                }
+            }
+
             var result = engine.Apply(batch, now);
             snapshots.Publish(result.Snapshot);
             foreach (var passage in result.Passages)

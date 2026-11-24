@@ -27,5 +27,11 @@ public sealed class BodsOptions
     /// <summary>A cached NaPTAN file younger than this is used without asking again. Stops change slowly.</summary>
     public TimeSpan NaptanMaxAge { get; set; } = TimeSpan.FromDays(7);
 
+    /// <summary>
+    /// How long loading the NaPTAN detail may hold up a timetable load, all areas together (they download in parallel). An
+    /// area not done by then uses its cached file, or goes without detail.
+    /// </summary>
+    public TimeSpan NaptanLoadBudget { get; set; } = TimeSpan.FromSeconds(30);
+
     public string? ApiKey { get; set; }
 }

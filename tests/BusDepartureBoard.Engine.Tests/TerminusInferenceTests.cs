@@ -144,6 +144,21 @@ public class TerminusInferenceTests
     }
 
     [Fact]
+    public void Ready_at_holds_when_the_stand_lies_a_little_along_the_next_trips_route()
+    {
+        // Four minutes late: arrived 08:07, ready 08:09. B's stand is 60 m along B from R0, beyond the passed-stop distance.
+        var s = NewSetup();
+        var arrived = DriveTo(s.Engine, 4);
+        var at = arrived.AddSeconds(40);
+
+        var result = Tick(s.Engine, at, OnB(at, east: 2940));
+
+        var r1 = result.Snapshot.DeparturesByStop["R1"].Single(d => d.TripId == "B");
+        Assert.Equal(EtaSource.Live, r1.Source);
+        Assert.Equal(Eight.AddMinutes(6 + 4), r1.Expected); // R1 is 08:06, shifted by the four minutes B leaves late
+    }
+
+    [Fact]
     public void An_operator_switched_off_gets_no_inference_but_still_gets_ready_at_after_the_switch()
     {
         var s = NewSetup(options: new PredictionOptions { InferNextTripOperators = ["SOMEONE_ELSE"] });

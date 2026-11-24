@@ -3,12 +3,17 @@ using BusDepartureBoard.Engine;
 
 namespace BusDepartureBoard.Replay;
 
-/// <summary>One trip on one stop's board at one tick.</summary>
+/// <summary>
+/// One call of a trip on one stop's board at one tick. <paramref name="StopIndex"/> is the call's index in the trip's stops:
+/// a route that serves the stop twice has two calls.
+/// </summary>
 internal sealed record BoardObservation(
-    int Tick, DateTimeOffset At, string TripId, DateTimeOffset Scheduled, DateTimeOffset Expected, EtaSource Source);
+    int Tick, DateTimeOffset At, string TripId, DateTimeOffset Scheduled, DateTimeOffset Expected, EtaSource Source,
+    int? StopIndex = null);
 
 /// <summary>A stop passage the engine reported, and the tick that reported it (when the engine learned of it).</summary>
-internal sealed record BoardPassage(string TripId, DateTimeOffset PassedAt, DateTimeOffset KnownAt, int KnownTick);
+internal sealed record BoardPassage(
+    string TripId, DateTimeOffset PassedAt, DateTimeOffset KnownAt, int KnownTick, int? StopIndex = null);
 
 internal sealed class StopBoardRecord(string atco)
 {
@@ -54,7 +59,8 @@ internal sealed record StopSummary(
 
         double maxJump = 0;
         var jumps = 0;
-        foreach (var observations in byTrip.Values)
+        // Per call, not per trip: the two calls of a route serving the stop twice are minutes apart, not a jump.
+        foreach (var observations in byTrip.Values.SelectMany(o => o.GroupBy(x => x.StopIndex).Select(g => g.ToList())))
         {
             for (var i = 1; i < observations.Count; i++)
             {
@@ -81,10 +87,15 @@ internal sealed record StopSummary(
         int inferredPassed = 0, earlyMisses = 0;
         foreach (var passage in record.Passages)
         {
-            if (!byTrip.TryGetValue(passage.TripId, out var observations))
+            if (!byTrip.TryGetValue(passage.TripId, out var ofTrip))
             {
                 continue;
             }
+
+            // Only the call that was passed: a later call at the same stop rightly stays on the board.
+            var observations = ofTrip
+                .Where(o => o.StopIndex is null || passage.StopIndex is null || o.StopIndex == passage.StopIndex)
+                .ToList();
 
             lingering += observations.Count(o => o.Tick > passage.KnownTick); // the report tick itself may still show a bus standing within 30 m of the stop
             foreach (var o in observations.Where(o => o.At > passage.PassedAt))

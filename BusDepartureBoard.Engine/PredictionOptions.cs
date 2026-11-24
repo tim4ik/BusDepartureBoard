@@ -41,10 +41,15 @@ public sealed record PredictionOptions
     /// </summary>
     public TimeSpan LateGrace { get; init; } = TimeSpan.FromMinutes(2);
 
-    /// <summary>Operators (NOC) whose waiting buses are inferred onto their next trip; <c>*</c> is all of them.</summary>
-    public string[] InferNextTripOperators { get; init; } = ["*"];
+    /// <summary>
+    /// Operators (NOC) whose waiting buses are inferred onto their next trip; <c>*</c> is all of them. Null (unset) is all of
+    /// them too. There is no default list: the configuration binder appends a bound array to an existing one instead of
+    /// replacing it, so a default of <c>["*"]</c> could never be narrowed from config.
+    /// </summary>
+    public string[]? InferNextTripOperators { get; init; }
 
     public TimeSpan LayoverFor(string op) => LayoverByOperator.TryGetValue(op, out var layover) ? layover : MinimumLayover;
 
-    public bool InfersFor(string op) => InferNextTripOperators.Contains("*") || InferNextTripOperators.Contains(op);
+    public bool InfersFor(string op) =>
+        InferNextTripOperators is not { } only || only.Contains("*") || only.Contains(op);
 }

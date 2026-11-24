@@ -29,8 +29,10 @@ public sealed partial class Engine(
     private readonly Dictionary<VehicleId, VehicleTrack> _tracks = [];
     private readonly Dictionary<TripRef, VehicleId> _holders = [];
 
-    // The furthest distance any vehicle reached on a trip. Stops behind it stay off the trip's board, even after its bus
-    // goes stale or another vehicle takes the trip over.
+    // The furthest distance a vehicle really advanced on a trip before letting go of it (the current holder's progress is
+    // read from its track). Stops behind it stay off the trip's board, even after its bus is lost or another vehicle takes
+    // the trip over. A track let go of for running off the route keeps nothing: it is likelier a wrong match than a bus
+    // that passed those stops.
     private readonly Dictionary<TripRef, (string PatternId, double Distance)> _furthest = [];
 
     // The next trips inferred last tick, so the tick that ends one can say how it ended.
@@ -56,7 +58,7 @@ public sealed partial class Engine(
         _inferences.Clear();
         foreach (var track in _tracks.Values)
         {
-            Release(track);
+            Release(track, keepProgress: false); // the old network's trips
             track.TerminusArrival = null;
             track.State = TrackState.Unmatched;
         }
@@ -196,7 +198,6 @@ public sealed partial class Engine(
                     track.AdvancedMeters = resumed?.DistanceAlongPattern ?? 0;
                     track.LastProjectedAt = ping.RecordedAt;
                     track.ConsecutiveOffRoute = step.OffsetMeters > _options.OffRouteMeters ? 1 : 0;
-                    NoteFurthest(tripRef, pattern.Id, step.DistanceAlongMeters);
                     NoteTerminus(track, pattern, ping, before: null);
                     StepObserver?.Invoke(new TrackStep(track.Vehicle, ping, tripRef, pattern, step));
                     // The stops before the seed were not observed, so there are no passages here.
@@ -235,7 +236,6 @@ public sealed partial class Engine(
                 track.AdvancedMeters = step.DistanceAlongMeters;
                 track.LastProjectedAt = ping.RecordedAt;
                 track.ConsecutiveOffRoute = 0;
-                NoteFurthest(tripRef, pattern.Id, step.DistanceAlongMeters);
                 NoteTerminus(track, pattern, ping, before);
                 break;
 
@@ -274,7 +274,7 @@ public sealed partial class Engine(
         if (++track.ConsecutiveOffRoute >= _options.OffRoutePingsToUnmatch)
         {
             op.Unmatches++;
-            Release(track);
+            Release(track, keepProgress: false);
             track.Released = track.Released is { } released ? released with { OffRoute = true } : null;
             track.State = TrackState.OffRoute;
         }
@@ -303,7 +303,8 @@ public sealed partial class Engine(
                 track.Vehicle,
                 pattern.StopAtcoCodes[i],
                 startedAt + elapsed * share,
-                Interpolated: !observed));
+                Interpolated: !observed,
+                StopIndex: i));
             op.Passages++;
         }
     }
@@ -407,10 +408,16 @@ public sealed partial class Engine(
 
     /// <summary>
     /// Lets go of the trip and everything tracked along it, remembering how far it got (see <see cref="VehicleTrack.Released"/>).
-    /// The caller sets the state that follows.
+    /// With <paramref name="keepProgress"/> the stops it really passed stay off the trip's board. The caller sets the state
+    /// that follows.
     /// </summary>
-    private void Release(VehicleTrack track)
+    private void Release(VehicleTrack track, bool keepProgress = true)
     {
+        if (keepProgress)
+        {
+            KeepFurthest(track);
+        }
+
         if (track.Trip is { } trip)
         {
             if (_holders.TryGetValue(trip, out var holder) && holder == track.Vehicle)
@@ -430,6 +437,7 @@ public sealed partial class Engine(
         track.MatchedKey = null;
         track.DistanceAlongPattern = 0;
         track.AdvancedMeters = 0;
+        track.DelayImplausible = false;
         track.LastProjectedAt = null;
         track.ConsecutiveOffRoute = 0;
     }

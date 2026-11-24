@@ -198,12 +198,86 @@ public class EngineBoardTests
         var net = StraightWithOneTrip(out _);
         var engine = NewEngine(net);
         var start = Eight.AddMinutes(-4);
-        Tick(engine, start, Ping(start, 1500));
-        Assert.Null(Find(Tick(engine, start.AddSeconds(130)), "S1", "t1"));
+        Tick(engine, start, Ping(start, 500));
+        Tick(engine, start.AddSeconds(20), Ping(start.AddSeconds(20), 1040)); // advanced past S1
+        Assert.Null(Find(Tick(engine, start.AddSeconds(150)), "S1", "t1"));
 
         engine.SetNetwork(net);
 
-        Assert.NotNull(Find(Tick(engine, start.AddSeconds(140)), "S1", "t1"));
+        Assert.NotNull(Find(Tick(engine, start.AddSeconds(160)), "S1", "t1"));
+    }
+
+    [Fact]
+    public void A_seed_alone_takes_no_stop_off_the_board()
+    {
+        // First seen 1500 m along, then stale before it moves: the seed was only a guess of where the bus is.
+        var engine = NewEngine(StraightWithOneTrip(out _));
+        var t = Eight.AddMinutes(-4);
+        Tick(engine, t, Ping(t, 1500));
+
+        var stale = Tick(engine, t.AddSeconds(130));
+
+        Assert.Equal(EtaSource.Schedule, Find(stale, "S1", "t1")!.Source);
+    }
+
+    [Fact]
+    public void A_bus_with_an_implausible_delay_takes_no_stop_off_the_board()
+    {
+        // Fifteen minutes early and moving: a wrong match. The trip shows schedule-only, at every stop.
+        var engine = NewEngine(StraightWithOneTrip(out _));
+        var t = Eight.AddMinutes(-15);
+        Tick(engine, t, Ping(t, 500));
+
+        var moved = Tick(engine, t.AddSeconds(30), Ping(t.AddSeconds(30), 1500));
+
+        Assert.Equal(0, moved.Snapshot.LiveTrips);
+        Assert.Equal(EtaSource.Schedule, Find(moved, "S1", "t1")!.Source);
+    }
+
+    [Fact]
+    public void A_track_let_go_of_for_running_off_the_route_takes_no_stop_off_the_board()
+    {
+        var engine = NewEngine(StraightWithOneTrip(out _));
+        var t = Eight.AddMinutes(-4);
+        Tick(engine, t, Ping(t, 500));
+        var advanced = Tick(engine, t.AddSeconds(20), Ping(t.AddSeconds(20), 1040));
+        Assert.Null(Find(advanced, "S1", "t1"));
+
+        TickResult result = advanced;
+        for (var i = 1; i <= new TrackingOptions().OffRoutePingsToUnmatch; i++)
+        {
+            var at = t.AddSeconds(20 + 10 * i);
+            result = Tick(engine, at, Ping(at, 1040, north: 1000)); // a kilometre off the road
+        }
+
+        Assert.Equal(TrackState.OffRoute, Assert.Single(result.Snapshot.Vehicles).State);
+        Assert.Equal(EtaSource.Schedule, Find(result, "S1", "t1")!.Source);
+    }
+
+    [Fact]
+    public void A_bus_on_its_stand_long_before_departure_is_live_and_on_time()
+    {
+        var engine = NewEngine(StraightWithOneTrip(out _));
+        var now = Eight.AddMinutes(-15);
+
+        var result = Tick(engine, now, Ping(now, 0));
+
+        Assert.Equal(0, result.Stats.ByOperator["OP"].ImplausibleDelays);
+        Assert.Equal(1, result.Snapshot.LiveTrips);
+        var first = Find(result, "S0", "t1")!;
+        Assert.Equal((EtaSource.Live, Eight), (first.Source, first.Expected));
+        Assert.Equal(0, Assert.Single(result.Snapshot.Vehicles).DelaySeconds!.Value, 1);
+    }
+
+    [Fact]
+    public void Each_departure_carries_the_index_of_its_call()
+    {
+        var pattern = MakePattern("loop", Loop, ["A", "B", "C", "A", "Z"], [0, 1, 2, 3, 4]);
+        var engine = NewEngine(Build([pattern], [MakeTrip("t1", pattern, 8 * 3600)]));
+
+        var result = Tick(engine, Eight.AddMinutes(-1));
+
+        Assert.Equal([0, 3], Board(result, "A").Select(d => d.StopIndex));
     }
 
     // --- Step 0: the resume floor ---------------------------------------------------------------------------------

@@ -25,26 +25,18 @@ public sealed class NaptanCache(HttpClient http, IOptions<BodsOptions> options, 
             return all;
         }
 
-        foreach (var area in areas)
+        // Stop detail is a nicety: it must not hold the timetable (and so every board) back for long. The areas download
+        // together, and whatever is not done within the budget falls back to its cached file.
+        using var budget = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        budget.CancelAfter(options.Value.NaptanLoadBudget);
+        var loads = areas.Distinct(StringComparer.Ordinal)
+            .Select(area => LoadAreaAsync(url, area, budget.Token, ct))
+            .ToList();
+        foreach (var stops in await Task.WhenAll(loads).ConfigureAwait(false))
         {
-            try
+            foreach (var (atco, stop) in stops)
             {
-                var path = await EnsureAsync(url, area, ct).ConfigureAwait(false);
-                if (path is null)
-                {
-                    continue;
-                }
-
-                await using var stream = File.OpenRead(path);
-                foreach (var (atco, stop) in NaptanStops.Read(stream))
-                {
-                    all[atco] = stop;
-                }
-            }
-            catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested)
-            {
-                log.LogWarning("NaPTAN area {Area} could not be loaded ({Error}); its stops go without detail.",
-                    area, $"{ex.GetType().Name}: {ex.Message}");
+                all[atco] = stop;
             }
         }
 
@@ -52,8 +44,34 @@ public sealed class NaptanCache(HttpClient http, IOptions<BodsOptions> options, 
         return all;
     }
 
+    /// <summary>
+    /// One area's stops, or none. <paramref name="budget"/> bounds the download; only <paramref name="ct"/> (shutdown) is
+    /// allowed to escape as a cancellation.
+    /// </summary>
+    private async Task<IReadOnlyList<(string Atco, NaptanStop Stop)>> LoadAreaAsync(
+        string url, string area, CancellationToken budget, CancellationToken ct)
+    {
+        try
+        {
+            var path = await EnsureAsync(url, area, budget, ct).ConfigureAwait(false);
+            if (path is null)
+            {
+                return [];
+            }
+
+            await using var stream = File.OpenRead(path);
+            return NaptanStops.Read(stream).Select(kv => (kv.Key, kv.Value)).ToList();
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested)
+        {
+            log.LogWarning("NaPTAN area {Area} could not be loaded ({Error}); its stops go without detail.",
+                area, $"{ex.GetType().Name}: {ex.Message}");
+            return [];
+        }
+    }
+
     /// <summary>The path of a usable file for the area, or null when there is none.</summary>
-    private async Task<string?> EnsureAsync(string urlTemplate, string area, CancellationToken ct)
+    private async Task<string?> EnsureAsync(string urlTemplate, string area, CancellationToken budget, CancellationToken ct)
     {
         var path = PathFor(area);
         var existing = File.Exists(path) ? path : null;
@@ -68,11 +86,11 @@ public sealed class NaptanCache(HttpClient http, IOptions<BodsOptions> options, 
             Directory.CreateDirectory(CacheDirectory);
             using (var response = await http.GetAsync(
                        string.Format(System.Globalization.CultureInfo.InvariantCulture, urlTemplate, area),
-                       HttpCompletionOption.ResponseHeadersRead, ct).ConfigureAwait(false))
+                       HttpCompletionOption.ResponseHeadersRead, budget).ConfigureAwait(false))
             {
                 response.EnsureSuccessStatusCode();
                 await using var file = File.Create(temp);
-                await response.Content.CopyToAsync(file, ct).ConfigureAwait(false);
+                await response.Content.CopyToAsync(file, budget).ConfigureAwait(false);
             }
 
             await using (var check = File.OpenRead(temp))

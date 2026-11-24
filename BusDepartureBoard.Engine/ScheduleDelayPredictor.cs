@@ -36,8 +36,9 @@ public sealed class ScheduleDelayPredictor(TimeZoneInfo? zone = null, Prediction
         var d = p.DistanceAlongRoute;
         var passedBy = _options.PassedStopMeters;
 
-        // A bus standing at its origin cannot leave before it is ready.
-        if (p.ReadyAt is { } ready && count > 0 && d <= distances[0] + passedBy)
+        // A bus still at its origin cannot leave before it is ready. Its stand can lie a little along the route from the
+        // first stop, so "at the origin" is the terminus radius, not the passed-stop distance.
+        if (p.ReadyAt is { } ready && count > 0 && d <= distances[0] + _options.AtTerminusMeters)
         {
             delay = Math.Max(delay, (ready - start.AddSeconds(times[0].DepartureSeconds)).TotalSeconds);
         }

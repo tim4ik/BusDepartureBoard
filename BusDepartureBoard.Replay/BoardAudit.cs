@@ -106,12 +106,12 @@ internal static class BoardAudit
                 if (tick.Snapshot.DeparturesByStop.TryGetValue(record.Atco, out var board))
                 {
                     record.Observations.AddRange(board.Select(d =>
-                        new BoardObservation(index, batch.FetchedAt, d.TripId, d.Scheduled, d.Expected, d.Source)));
+                        new BoardObservation(index, batch.FetchedAt, d.TripId, d.Scheduled, d.Expected, d.Source, d.StopIndex)));
                 }
 
                 record.Passages.AddRange(tick.Passages
                     .Where(p => p.StopAtcoCode == record.Atco)
-                    .Select(p => new BoardPassage(p.Trip.TripId, p.PassedAt, batch.FetchedAt, index)));
+                    .Select(p => new BoardPassage(p.Trip.TripId, p.PassedAt, batch.FetchedAt, index, p.StopIndex)));
             }
         }
 

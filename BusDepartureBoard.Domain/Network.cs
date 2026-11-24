@@ -100,7 +100,9 @@ public sealed class Network
 
     /// <summary>
     /// A trip to the next one in the same GTFS block, when the bus can plausibly run both: the next starts near the
-    /// previous one's last stop and soon after it arrives. Trips without a block get no link.
+    /// previous one's last stop and soon after it arrives. Trips without a block (First York's feed has none) get a guessed
+    /// link instead: the earliest trip of the same operator and line leaving near the terminus soon after the arrival. A
+    /// guess is weaker than a block; <c>block-audit</c> measures it per operator.
     /// </summary>
     public IReadOnlyDictionary<TripRef, TripRef> NextInBlock { get; init; } = new Dictionary<TripRef, TripRef>();
 

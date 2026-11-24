@@ -46,13 +46,19 @@ public static class ProgressTracker
         var from = Math.Max(minAlongMeters, scheduled - options.SeedWindowMeters);
         var to = scheduled + options.SeedWindowMeters;
         // The ping's bearing settles which leg of a route that doubles back the bus is on, as it does for Advance. A bus
-        // standing still often reports a bearing that fits no segment, so without it is the fallback.
-        var near = (ping.Bearing is null
-                ? null
-                : Polylines.ProjectWindow(
-                    pattern.Polyline, pattern.Cumulative, ping.Lat, ping.Lon, from, to, ping.Bearing,
-                    bearingToleranceDegrees: options.BearingToleranceDegrees))
-            ?? Polylines.ProjectWindow(pattern.Polyline, pattern.Cumulative, ping.Lat, ping.Lon, from, to);
+        // standing still often reports a bearing that fits no segment, so without it is the fallback. That includes a
+        // bearing that only fits a segment off the route: the nearest segment in that direction can be hundreds of metres
+        // away while the bus stands on the route, and the whole-line search below would ignore the timetable.
+        var near = ping.Bearing is null
+            ? null
+            : Polylines.ProjectWindow(
+                pattern.Polyline, pattern.Cumulative, ping.Lat, ping.Lon, from, to, ping.Bearing,
+                bearingToleranceDegrees: options.BearingToleranceDegrees);
+        if (near is not { } n || n.OffsetMeters > options.OffRouteMeters)
+        {
+            near = Polylines.ProjectWindow(pattern.Polyline, pattern.Cumulative, ping.Lat, ping.Lon, from, to);
+        }
+
         if (near is { } p && p.OffsetMeters <= options.OffRouteMeters)
         {
             return new ProgressStep(ProgressKind.Seeded, p.AlongMeters, p.AlongMeters, p.OffsetMeters);

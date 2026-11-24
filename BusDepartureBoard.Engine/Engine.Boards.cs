@@ -34,6 +34,13 @@ public sealed partial class Engine
             var observed = track.LastProjectedAt ?? ping.RecordedAt;
             var scheduled = Schedule.TimeAt(trip, pattern, track.DistanceAlongPattern, observed, _zone, _prediction.PassedStopMeters);
             var delay = (observed - scheduled).TotalSeconds;
+            if (delay < 0 && IsWaitingToStart(trip, pattern, track.DistanceAlongPattern, observed))
+            {
+                // On its stand before its departure: it waits for its time, so it is on time, not early (and not a wrong
+                // match for being more than MaxEarlyDelay early).
+                delay = 0;
+            }
+
             live.Delays[track.Vehicle] = delay;
 
             var progress = new TripProgress(
@@ -41,7 +48,8 @@ public sealed partial class Engine
                 SecondsSinceLastPing: Math.Max(0, (int)(now - ping.RecordedAt).TotalSeconds),
                 ReadyAt: ReadyAt(track, tripRef, trip));
             var etas = predictor.Predict(progress, Network, now);
-            if (etas.Count == 0 && !ScheduleDelayPredictor.IsBelievable(delay, _prediction))
+            track.DelayImplausible = etas.Count == 0 && !ScheduleDelayPredictor.IsBelievable(delay, _prediction);
+            if (track.DelayImplausible)
             {
                 // Far more likely a wrong match than a real bus: the trip shows schedule-only.
                 op.ImplausibleDelays++;
@@ -55,6 +63,15 @@ public sealed partial class Engine
 
         return live;
     }
+
+    /// <summary>
+    /// Whether the bus is still at its origin before the trip's departure: within <see cref="PredictionOptions.AtTerminusMeters"/>
+    /// of the first stop along the route (a stand can lie a little beyond the stop) and observed before the departure time.
+    /// </summary>
+    private bool IsWaitingToStart(Trip trip, Pattern pattern, double distance, DateTimeOffset observed) =>
+        trip.StopTimes.Count > 0 && pattern.StopDistances.Count > 0
+        && distance <= pattern.StopDistances[0] + _prediction.AtTerminusMeters
+        && observed < ServiceTime.StartOfDay(trip.ServiceDate, _zone).AddSeconds(trip.StopTimes[0].DepartureSeconds);
 
     /// <summary>
     /// When a bus standing at its origin can leave: the time it arrived at the terminus plus the layover, for a bus that
@@ -88,26 +105,45 @@ public sealed partial class Engine
 
     // --- Passed stops ---------------------------------------------------------------------------------------------
 
-    private void NoteFurthest(TripRef trip, string patternId, double distance)
+    /// <summary>
+    /// Keeps how far a track really advanced on its trip once it lets go of it. Only real advances count: a seed is a guess,
+    /// and a track whose delay is implausible is likely a wrong match, so neither hides stops the trip's real bus has yet to
+    /// reach.
+    /// </summary>
+    private void KeepFurthest(VehicleTrack track)
     {
-        if (!_furthest.TryGetValue(trip, out var known) || known.PatternId != patternId || distance > known.Distance)
+        if (track.Trip is not { } trip || track.PatternId is not { } patternId || track.DelayImplausible
+            || track.AdvancedMeters <= 0)
         {
-            _furthest[trip] = (patternId, distance);
+            return;
+        }
+
+        if (!_furthest.TryGetValue(trip, out var known) || known.PatternId != patternId || track.AdvancedMeters > known.Distance)
+        {
+            _furthest[trip] = (patternId, track.AdvancedMeters);
         }
     }
 
-    /// <summary>Whether a vehicle already got beyond the stop on this trip, whoever drives it now.</summary>
+    /// <summary>
+    /// Whether a vehicle already got beyond the stop on this trip, whoever drives it now: what earlier holders kept (see
+    /// <see cref="KeepFurthest"/>) and how far the current holder really advanced, unless its delay is implausible.
+    /// </summary>
     private bool IsPassed(Trip trip, int stopIndex)
     {
-        if (!_furthest.TryGetValue(new TripRef(trip.TripId, trip.ServiceDate), out var furthest)
-            || furthest.PatternId != trip.PatternId
-            || !Network.Patterns.TryGetValue(trip.PatternId, out var pattern)
-            || stopIndex >= pattern.StopDistances.Count)
+        if (!Network.Patterns.TryGetValue(trip.PatternId, out var pattern) || stopIndex >= pattern.StopDistances.Count)
         {
             return false;
         }
 
-        return pattern.StopDistances[stopIndex] <= furthest.Distance - _prediction.PassedStopMeters;
+        var tripRef = new TripRef(trip.TripId, trip.ServiceDate);
+        var furthest = _furthest.TryGetValue(tripRef, out var kept) && kept.PatternId == trip.PatternId ? kept.Distance : 0;
+        if (_holders.TryGetValue(tripRef, out var holder) && _tracks.TryGetValue(holder, out var track)
+            && track.Trip == tripRef && track.PatternId == trip.PatternId && !track.DelayImplausible)
+        {
+            furthest = Math.Max(furthest, track.AdvancedMeters);
+        }
+
+        return pattern.StopDistances[stopIndex] <= furthest - _prediction.PassedStopMeters;
     }
 
     /// <summary>Forgets a trip an hour after its last scheduled arrival.</summary>
@@ -140,23 +176,14 @@ public sealed partial class Engine
 
     /// <summary>
     /// Records the arrival when a bus first comes within reach of its trip's last stop (<paramref name="before"/> is where it
-    /// was, null for a seed: a bus first seen at the terminus has no known arrival). Drops the arrival once the bus has gone
-    /// along a new trip.
+    /// was, null for a seed: a bus first seen at the terminus has no known arrival). An arrival already held is kept: it is
+    /// dropped only when the bus leaves <see cref="PredictionOptions.AtTerminusMeters"/> of the stop (see Process), since a
+    /// stand can lie some way along the next trip's route and the bus is still waiting there.
     /// </summary>
     private void NoteTerminus(VehicleTrack track, Pattern pattern, VehiclePing ping, double? before)
     {
-        if (track.Trip is not { } tripRef)
+        if (track.Trip is not { } tripRef || track.TerminusArrival is not null)
         {
-            return;
-        }
-
-        if (track.TerminusArrival is { } arrival)
-        {
-            if (arrival.Trip != tripRef && track.DistanceAlongPattern > _prediction.PassedStopMeters)
-            {
-                track.TerminusArrival = null;
-            }
-
             return;
         }
 
@@ -297,7 +324,7 @@ public sealed partial class Engine
 
                 board.Add(new Departure(
                     trip.TripId, trip.Operator, trip.Line, trip.Headsign, departure.At, departure.At,
-                    EtaSource.Schedule, null, null));
+                    EtaSource.Schedule, null, null, departure.StopIndex));
                 stats.For(trip.Operator).BoardSchedule++;
             }
 
@@ -332,7 +359,7 @@ public sealed partial class Engine
 
             board.Add(new Departure(
                 trip.TripId, trip.Operator, trip.Line, trip.Headsign, eta.Scheduled, eta.Expected,
-                eta.Source, eta.SecondsSinceLastPing, eta.UncertaintySeconds));
+                eta.Source, eta.SecondsSinceLastPing, eta.UncertaintySeconds, eta.StopIndex));
             var op = stats.For(trip.Operator);
             if (eta.Source == EtaSource.Live)
             {

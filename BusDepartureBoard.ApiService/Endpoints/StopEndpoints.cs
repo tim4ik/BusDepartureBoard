@@ -28,7 +28,9 @@ internal static class StopEndpoints
 
         http.Response.GetTypedHeaders().ETag = etag;
         // The snapshot holds nothing beyond the board horizon, so a larger window is clamped (quietly, to keep old clients working).
-        var minutes = Math.Clamp(window ?? DefaultWindowMinutes, 1, (int)predictionOptions.BoardHorizon.TotalMinutes);
+        // A horizon under a minute still allows a one-minute window (Clamp throws when its upper bound is below the lower).
+        var minutes = Math.Clamp(
+            window ?? DefaultWindowMinutes, 1, Math.Max(1, (int)predictionOptions.BoardHorizon.TotalMinutes));
         var until = time.GetUtcNow().AddMinutes(minutes);
         var network = networks.Current;
         var departures = snapshot.DeparturesByStop.TryGetValue(atco, out var list)

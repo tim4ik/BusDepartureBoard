@@ -73,6 +73,12 @@ public sealed class VehicleTrack
     public double AdvancedMeters { get; set; }
 
     /// <summary>
+    /// The last prediction found the current trip's delay too big to believe: likely a wrong match, so the trip shows
+    /// schedule-only and the track's progress does not take stops off its board.
+    /// </summary>
+    public bool DelayImplausible { get; set; }
+
+    /// <summary>
     /// Set when the bus first comes within reach of its trip's last stop, kept while it waits there (also after its key
     /// switches to the next trip) and cleared when it drives off. Null away from a terminus.
     /// </summary>
@@ -117,4 +123,5 @@ public sealed record StopPassage(
     VehicleId Vehicle,
     string StopAtcoCode,
     DateTimeOffset PassedAt,
-    bool Interpolated);
+    bool Interpolated,
+    int? StopIndex = null);
