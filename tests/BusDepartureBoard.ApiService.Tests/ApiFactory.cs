@@ -119,14 +119,15 @@ internal static class Fixtures
             3, ApiFactory.Now, TimeSpan.FromSeconds(7),
             new Dictionary<string, IReadOnlyList<Departure>>
             {
-                [Rougier] = [late, departure],
-                // At Station: a bus 1 minute late, one exactly 2 minutes late (inferred), one 1 minute early.
+                [Rougier] = [departure, late],
+                // At Station, as the engine leaves it: a bus 1 minute late and one exactly 2 minutes late (inferred), both
+                // shown at the timetable time, and one 1 minute early; in board order by the time shown.
                 [Station] =
                 [
-                    departure with { TripId = "bods:slight", Expected = scheduled.AddMinutes(1) },
-                    departure with { TripId = "bods:edge", Expected = scheduled.AddMinutes(2), Source = EtaSource.Inferred },
                     departure with { TripId = "bods:early", Expected = scheduled.AddMinutes(-1) },
                     departure with { TripId = "bods:booked", Expected = scheduled, Source = EtaSource.Schedule },
+                    departure with { TripId = "bods:edge", Expected = scheduled.AddMinutes(2), Source = EtaSource.Inferred, Shown = scheduled },
+                    departure with { TripId = "bods:slight", Expected = scheduled.AddMinutes(1), Shown = scheduled },
                 ],
             },
             [new VehicleView(new VehicleId("FYOR", "v1"), 53.9585, -1.0880, 90, "6", TrackState.Matched, "bods:t1", 1234.5, 95.5),

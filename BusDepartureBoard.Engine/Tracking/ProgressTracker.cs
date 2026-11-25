@@ -52,8 +52,8 @@ public static class ProgressTracker
         var near = ping.Bearing is null
             ? null
             : Polylines.ProjectWindow(
-                pattern.Polyline, pattern.Cumulative, ping.Lat, ping.Lon, from, to, ping.Bearing,
-                bearingToleranceDegrees: options.BearingToleranceDegrees);
+                pattern.Polyline, pattern.Cumulative, ping.Lat, ping.Lon, from, to,
+                BearingFilter.From(ping.Bearing, options.BearingToleranceDegrees));
         if (near is not { } n || n.OffsetMeters > options.OffRouteMeters)
         {
             near = Polylines.ProjectWindow(pattern.Polyline, pattern.Cumulative, ping.Lat, ping.Lon, from, to);
@@ -84,9 +84,8 @@ public static class ProgressTracker
         var max = Math.Min(end, distance + options.WindowAheadSpeedMetersPerSecond * Math.Max(0, elapsedSeconds)
             + options.WindowAheadBaseMeters);
 
-        var projection = Polylines.ProjectWindow(
-            pattern.Polyline, pattern.Cumulative, ping.Lat, ping.Lon, min, max, ping.Bearing,
-            bearingToleranceDegrees: options.BearingToleranceDegrees);
+        var bearing = BearingFilter.From(ping.Bearing, options.BearingToleranceDegrees);
+        var projection = Polylines.ProjectWindow(pattern.Polyline, pattern.Cumulative, ping.Lat, ping.Lon, min, max, bearing);
 
         if (projection is not { } p || p.OffsetMeters > options.OffRouteMeters)
         {
@@ -105,9 +104,7 @@ public static class ProgressTracker
             // Out of the window. A ping that is on the route but far behind it is a backward jump, not off-route. A
             // window that starts at 0 has nothing behind it.
             var behind = min > 0
-                ? Polylines.ProjectWindow(
-                    pattern.Polyline, pattern.Cumulative, ping.Lat, ping.Lon, 0, min, ping.Bearing,
-                    bearingToleranceDegrees: options.BearingToleranceDegrees)
+                ? Polylines.ProjectWindow(pattern.Polyline, pattern.Cumulative, ping.Lat, ping.Lon, 0, min, bearing)
                 : null;
             if (behind is { } b && b.OffsetMeters <= options.OffRouteMeters && b.AlongMeters < distance - options.BackwardJitterMeters)
             {

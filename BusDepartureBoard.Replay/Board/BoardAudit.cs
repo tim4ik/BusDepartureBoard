@@ -1,21 +1,17 @@
-using System.Globalization;
 using System.Text.Json;
-using BusDepartureBoard.Bods.Gtfs;
-using BusDepartureBoard.Bods.Siri;
 using BusDepartureBoard.Domain;
 using BusDepartureBoard.Engine;
 using BusDepartureBoard.Engine.Prediction;
 using BusDepartureBoard.Engine.Tracking;
-using BusDepartureBoard.Storage;
-using Microsoft.Extensions.Logging.Abstractions;
+using static BusDepartureBoard.Replay.AuditFormat;
 
 namespace BusDepartureBoard.Replay.Board;
 
 /// <summary>
-/// <c>board-audit</c>: the Block 5 done check. Runs the same engine as <c>track-audit</c>, records the chosen stops' boards
-/// after every tick together with the passages the tick reported, and reports per stop how the live departures behaved:
-/// jumps, lingering after the passage, the error of the last ETA, and how the next-trip inferences fared. Also writes one
-/// countdown page per stop.
+/// <c>board-audit</c>: the check that the boards behave. Runs the same engine as <c>track-audit</c>, records the chosen
+/// stops' boards after every tick together with the passages the tick reported, and reports per stop how the live
+/// departures behaved: jumps, lingering after the passage, the error of the last ETA (as predicted and as shown to riders),
+/// and how the next-trip inferences fared. Also writes one countdown page per stop.
 /// </summary>
 internal static class BoardAudit
 {
@@ -30,24 +26,11 @@ internal static class BoardAudit
 
         var config = ScopeConfig.Load(options.ConfigPath);
         Console.WriteLine($"Loading {options.ZipPath} for {options.Date:yyyy-MM-dd} ...");
-        var network = GtfsNetworkLoader.Load(options.ZipPath, options.Date, config.Scope, config.Zone, NullLogger.Instance);
+        var network = AuditInputs.LoadNetwork(options.ZipPath, options.Date, config);
         Console.WriteLine($"Network {network.Version}: {network.Trips.Count} trips.");
 
-        var archive = new GzipRawArchive(Microsoft.Extensions.Options.Options.Create(new ArchiveOptions { Directory = options.ArchiveDir }));
-        var (from, to) = ServiceTime.ClockDay(options.Date, config.Zone);
-        var batches = new List<PingBatch?>();
-        await foreach (var (fetchedAt, body) in archive.ReadAsync(from, to).ConfigureAwait(false))
-        {
-            try
-            {
-                using var stream = new MemoryStream(body, writable: false);
-                batches.Add(new PingBatch(fetchedAt, SiriVmParser.Parse(stream).Pings));
-            }
-            catch (System.Xml.XmlException)
-            {
-                batches.Add(null);
-            }
-        }
+        var batches = await AuditInputs.ParseAsync(AuditInputs.ReadDay(options.ArchiveDir, options.Date, config.Zone))
+            .ConfigureAwait(false);
 
         var result = Replay(batches, network, config.Zone, config.Tracking, config.Prediction, options.Stops);
         if (result.Ticks == 0)
@@ -81,8 +64,7 @@ internal static class BoardAudit
             result.Stops[stop] = new StopBoardRecord(stop);
         }
 
-        var engine = new Engine.Engine(
-            network, new LineOriginTimeMatcher(tracking), new ScheduleDelayPredictor(zone, prediction), tracking, zone, prediction);
+        var engine = AuditInputs.CreateEngine(network, zone, tracking, prediction);
         foreach (var batch in batches)
         {
             if (batch is null)
@@ -108,7 +90,7 @@ internal static class BoardAudit
                 if (tick.Snapshot.DeparturesByStop.TryGetValue(record.Atco, out var board))
                 {
                     record.Observations.AddRange(board.Select(d =>
-                        new BoardObservation(index, batch.FetchedAt, d.TripId, d.Scheduled, d.Expected, d.Source, d.StopIndex)));
+                        new BoardObservation(index, batch.FetchedAt, d.TripId, d.Scheduled, d.Expected, d.Source, d.StopIndex, d.Shown)));
                 }
 
                 record.Passages.AddRange(tick.Passages
@@ -136,6 +118,7 @@ internal static class BoardAuditReport
             output.WriteLine($"  expected before tick   {s.ExpectedBeforeTick}");
             output.WriteLine($"  on board after passage {s.LingeringObservations} ticks after the one that reported it, up to {Num(s.MaxLingerSeconds)} s after the passage time ({s.Passages} passages)");
             output.WriteLine($"  last ETA error (median) at passage {Num(s.MedianAbsErrorSeconds)} s, 5 min before {Num(s.MedianAbsError5Seconds)} s, 10 min before {Num(s.MedianAbsError10Seconds)} s");
+            output.WriteLine($"  last shown time error  at passage {Num(s.MedianAbsShownErrorSeconds)} s (median; what riders saw)");
             output.WriteLine($"  inferred, then passed  {s.InferredPassed}, early misses {s.EarlyMisses}");
             output.WriteLine();
 
@@ -177,19 +160,13 @@ internal static class BoardAuditReport
             ? "Checked criteria: pass. (Jumps need explaining by eye; ETA order along a trip is not measured here.)"
             : "Checked criteria failed:\n  " + string.Join("\n  ", failures));
     }
-
-    private static string Pct(int part, int whole) =>
-        whole == 0 ? "-" : (100.0 * part / whole).ToString("0.0", CultureInfo.InvariantCulture) + "%";
-
-    private static string Num(double? value) =>
-        value is { } v ? v.ToString("0.0", CultureInfo.InvariantCulture) : "-";
 }
 
 /// <summary>One self-contained page per stop: a countdown line per trip, minutes until expected against wall-clock time.</summary>
 internal static class BoardAuditPage
 {
     public static string FileName(string atco) =>
-        "board-" + string.Concat(atco.Select(c => char.IsLetterOrDigit(c) || c is '-' or '_' ? c : '_')) + ".html";
+        "board-" + AuditFormat.FileSafe(atco) + ".html";
 
     public static string Render(StopBoardRecord record, string? name)
     {

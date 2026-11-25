@@ -1,4 +1,4 @@
-using System.Globalization;
+using static BusDepartureBoard.Replay.AuditFormat;
 
 namespace BusDepartureBoard.Replay.Join;
 
@@ -23,7 +23,4 @@ internal static class JoinAuditReport
                 t.Directions.OrderBy(kv => kv.Key).Select(kv => $"{kv.Key.Siri}->{kv.Key.Gtfs} x{kv.Value}")));
         }
     }
-
-    internal static string Pct(int part, int whole) =>
-        whole == 0 ? "-" : (100.0 * part / whole).ToString("0.0", CultureInfo.InvariantCulture) + "%";
 }

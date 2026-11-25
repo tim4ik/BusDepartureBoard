@@ -22,7 +22,10 @@ public sealed record DepartureDto(
 /// name apart (the "Stop RE" on the sign); each is null when NaPTAN has nothing.
 /// </summary>
 public sealed record StopDto(
-    string Atco, string Name, double Lat, double Lon, string? Indicator, string? Street, string? Bearing, string? Locality);
+    string Atco, string Name, double Lat, double Lon, string? Indicator, string? Street, string? Bearing, string? Locality)
+{
+    public static StopDto From(Stop s) => new(s.AtcoCode, s.Name, s.Lat, s.Lon, s.Indicator, s.Street, s.Bearing, s.Locality);
+}
 
 /// <summary>A GeoJSON FeatureCollection of the live vehicles.</summary>
 public sealed record VehicleCollectionDto(string Type, IEnumerable<VehicleFeatureDto> Features);
@@ -67,7 +70,7 @@ public sealed record HealthDto(
     DateOnly? GtfsFileDate);
 
 /// <summary>Dev only: the schedule half of a board for a whole service day.</summary>
-public sealed record TimetableDto(Stop Stop, DateOnly Date, int Count, IReadOnlyList<TimetableRowDto> Departures);
+public sealed record TimetableDto(StopDto Stop, DateOnly Date, int Count, IReadOnlyList<TimetableRowDto> Departures);
 
 public sealed record TimetableRowDto(
     string Time,

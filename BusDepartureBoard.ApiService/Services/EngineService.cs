@@ -1,5 +1,6 @@
 using System.Threading.Channels;
 using BusDepartureBoard.Domain;
+using Microsoft.Extensions.Options;
 using BusDepartureBoard.Engine;
 using BusDepartureBoard.Engine.Prediction;
 using BusDepartureBoard.Engine.Publishing;
@@ -9,7 +10,9 @@ namespace BusDepartureBoard.ApiService.Services;
 
 /// <summary>
 /// The engine's single consumer: reads batches from the channel, calls <c>Engine.Apply(batch, now)</c>, publishes the
-/// snapshot by reference swap and forwards passages to the writer channel. All mutable state lives behind this loop.
+/// snapshot by reference swap and forwards passages to the writer channel. All mutable state lives behind this loop. It
+/// never waits on the passage channel: when the writer has fallen <see cref="PipelineOptions.PassageCapacity"/> behind,
+/// passages are dropped and counted, so a stalled database cannot freeze the boards.
 /// </summary>
 public sealed class EngineService(
     INetworkProvider networkProvider,
@@ -23,12 +26,10 @@ public sealed class EngineService(
     TimeZoneInfo zone,
     ILogger<EngineService> log,
     TrackingOptions? tracking = null,
-    PredictionOptions? prediction = null) : BackgroundService
+    PredictionOptions? prediction = null,
+    IOptions<PipelineOptions>? pipeline = null) : BackgroundService
 {
-    private static readonly TimeSpan StatsInterval = TimeSpan.FromMinutes(1);
-
-    /// <summary>How long to wait before trying again after a new service day's network came back empty.</summary>
-    public static readonly TimeSpan ReloadRetry = TimeSpan.FromMinutes(15);
+    private readonly PipelineOptions _pipeline = pipeline?.Value ?? new PipelineOptions();
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
@@ -38,16 +39,17 @@ public sealed class EngineService(
         log.LogInformation("Network {Version} loaded for {ServiceDate}: {Stops} stops, {Trips} trips",
             network.Version, network.ServiceDate, network.Stops.Count, network.Trips.Count);
 
-        var engine = new Engine.Engine(network, matcher, predictor, tracking, zone, prediction);
+        var engine = new Engine.Engine(network, matcher, predictor, zone, tracking, prediction);
         var minute = new MatchStats();
-        var nextLog = time.GetUtcNow() + StatsInterval;
+        var droppedPassages = 0;
+        var nextLog = time.GetUtcNow() + _pipeline.StatsInterval;
 
         // A network holds one service day (and the edges of the days either side), so a new local date needs a new one.
         // It loads beside the loop, which keeps ticking on the old network until the new one is ready. A network that came
         // up empty (the load failed) is retried the same way.
         Task<Network>? reload = null;
         var reloadDate = serviceDate;
-        var retryAt = network.Trips.Count == 0 ? time.GetUtcNow() + ReloadRetry : DateTimeOffset.MinValue;
+        var retryAt = network.Trips.Count == 0 ? time.GetUtcNow() + _pipeline.NetworkReloadRetry : DateTimeOffset.MinValue;
 
         await foreach (var batch in batches.Reader.ReadAllAsync(stoppingToken))
         {
@@ -67,8 +69,8 @@ public sealed class EngineService(
                 {
                     // Yesterday's network still has today's early trips; an empty one has nothing. Try again later.
                     log.LogWarning("Reloading the network for {ServiceDate} gave no trips; keeping {Version} and retrying in {Retry}.",
-                        reloadDate, network.Version, ReloadRetry);
-                    retryAt = now + ReloadRetry;
+                        reloadDate, network.Version, _pipeline.NetworkReloadRetry);
+                    retryAt = now + _pipeline.NetworkReloadRetry;
                 }
                 else
                 {
@@ -85,15 +87,25 @@ public sealed class EngineService(
             snapshots.Publish(result.Snapshot);
             foreach (var passage in result.Passages)
             {
-                await passages.Writer.WriteAsync(passage, stoppingToken);
+                if (!passages.Writer.TryWrite(passage))
+                {
+                    droppedPassages++;
+                }
             }
 
             minute.Add(result.Stats);
             if (now >= nextLog)
             {
                 LogMatchStats(minute);
+                if (droppedPassages > 0)
+                {
+                    log.LogWarning("Dropped {Count} stop passages: the passage writer is {Capacity} behind.",
+                        droppedPassages, _pipeline.PassageCapacity);
+                    droppedPassages = 0;
+                }
+
                 minute.Clear();
-                nextLog = now + StatsInterval;
+                nextLog = now + _pipeline.StatsInterval;
             }
         }
     }

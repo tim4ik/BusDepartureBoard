@@ -107,8 +107,8 @@ public class MatcherTests
         var net = Build([pattern],
             [MakeTrip("out", pattern, 8 * 3600, TravelDirection.Outbound), MakeTrip("in", pattern, 8 * 3600, TravelDirection.Inbound)]);
 
-        var inbound = _matcher.Match(Ping(Eight, 0, direction: "inbound"), net, null);
-        var clockwise = _matcher.Match(Ping(Eight, 0, direction: "clockwise"), net, null);
+        var inbound = _matcher.Match(Ping(Eight, 0, direction: TravelDirection.Inbound), net, null);
+        var clockwise = _matcher.Match(Ping(Eight, 0, direction: null), net, null); // the parser maps "clockwise" to none
 
         Assert.Equal(new MatchResult(Ref("in"), MatchOutcome.Matched), inbound);
         Assert.Equal(new MatchResult(null, MatchOutcome.Ambiguous), clockwise);

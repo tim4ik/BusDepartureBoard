@@ -1,10 +1,9 @@
-using BusDepartureBoard.Bods.Gtfs;
 using BusDepartureBoard.Domain;
 
-namespace BusDepartureBoard.Bods.Tests.Gtfs;
+namespace BusDepartureBoard.Engine.Tests;
 
-/// <summary><see cref="NetworkBuilder.LinkBlocks"/>: which trip a bus runs after the one it finishes.</summary>
-public class NextInBlockTests
+/// <summary><see cref="BlockLinks.Build"/>: which trip a bus runs after the one it finishes.</summary>
+public class BlockLinksTests
 {
     private static readonly DateOnly Day = new(2026, 11, 25);
 
@@ -26,7 +25,7 @@ public class NextInBlockTests
         ]);
 
     private static Dictionary<TripRef, TripRef> Link(params Trip[] trips) =>
-        NetworkBuilder.LinkBlocks(trips, Stops, TimeZoneInfo.Utc);
+        BlockLinks.Build(trips, Stops, TimeZoneInfo.Utc, new BlockLinkOptions());
 
     private static TripRef Ref(Trip trip) => new(trip.TripId, trip.ServiceDate);
 
@@ -49,6 +48,17 @@ public class NextInBlockTests
         var second = MakeTrip("t2", "b", "B", "A", 8 * 3600 + 1900, 9 * 3600);
 
         Assert.Equal(Ref(second), Link(first, second)[Ref(first)]);
+    }
+
+    [Fact]
+    public void The_terminus_distance_comes_from_the_options()
+    {
+        var first = MakeTrip("t1", "b", "A", "A", 8 * 3600, 8 * 3600 + 1800);
+        var second = MakeTrip("t2", "b", "B", "A", 8 * 3600 + 1900, 9 * 3600); // starts about 100 m away
+
+        var strict = BlockLinks.Build([first, second], Stops, TimeZoneInfo.Utc, new BlockLinkOptions { MaxTerminusMeters = 50 });
+
+        Assert.Empty(strict);
     }
 
     [Fact]

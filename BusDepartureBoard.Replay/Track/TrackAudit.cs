@@ -1,18 +1,13 @@
-using BusDepartureBoard.Bods.Gtfs;
-using BusDepartureBoard.Bods.Siri;
 using BusDepartureBoard.Domain;
 using BusDepartureBoard.Engine.Prediction;
 using BusDepartureBoard.Engine.Tracking;
-using BusDepartureBoard.Storage;
-using Microsoft.Extensions.Logging.Abstractions;
-using Microsoft.Extensions.Options;
 
 namespace BusDepartureBoard.Replay.Track;
 
 /// <summary>
 /// <c>track-audit</c>: feeds every archived response through the real parser and <c>Engine.Apply(batch, fetchedAt)</c>, so
 /// it runs the same code as live, then reports per operator how well vehicles matched and tracked, and writes a Leaflet
-/// page per chosen vehicle. This is the Block 4 done check.
+/// page per chosen vehicle. It is the check that matching and tracking work before anything is built on them.
 /// </summary>
 internal static class TrackAudit
 {
@@ -27,14 +22,14 @@ internal static class TrackAudit
             return 2;
         }
 
-        var (scope, zone, tracking) = ScopeConfig.Load(options.ConfigPath);
+        var config = ScopeConfig.Load(options.ConfigPath);
         Console.WriteLine($"Loading {options.ZipPath} for {options.Date:yyyy-MM-dd} ...");
-        var network = GtfsNetworkLoader.Load(options.ZipPath, options.Date, scope, zone, NullLogger.Instance);
+        var network = AuditInputs.LoadNetwork(options.ZipPath, options.Date, config);
         Console.WriteLine($"Network {network.Version}: {network.Trips.Count} trips.");
 
-        var archive = new GzipRawArchive(Microsoft.Extensions.Options.Options.Create(new ArchiveOptions { Directory = options.ArchiveDir }));
-        var (from, to) = ServiceTime.ClockDay(options.Date, zone);
-        var result = await ReplayAsync(archive.ReadAsync(from, to), network, zone, tracking).ConfigureAwait(false);
+        var result = await ReplayAsync(
+            AuditInputs.ReadDay(options.ArchiveDir, options.Date, config.Zone), network, config.Zone, config.Tracking,
+            config.Prediction).ConfigureAwait(false);
         if (result.Responses == 0)
         {
             Console.Error.WriteLine("No archived responses found for that date.");
@@ -67,31 +62,20 @@ internal static class TrackAudit
         IAsyncEnumerable<(DateTimeOffset FetchedAt, byte[] Body)> responses,
         Network network,
         TimeZoneInfo zone,
-        TrackingOptions options)
-    {
-        var batches = new List<PingBatch?>();
-        await foreach (var (fetchedAt, body) in responses.ConfigureAwait(false))
-        {
-            try
-            {
-                using var stream = new MemoryStream(body, writable: false);
-                batches.Add(new PingBatch(fetchedAt, SiriVmParser.Parse(stream).Pings));
-            }
-            catch (System.Xml.XmlException)
-            {
-                batches.Add(null);
-            }
-        }
+        TrackingOptions options,
+        PredictionOptions? prediction = null) =>
+        Replay(await AuditInputs.ParseAsync(responses).ConfigureAwait(false), network, zone, options, prediction);
 
-        return Replay(batches, network, zone, options);
-    }
-
-    /// <summary>One engine over the batches in order; <c>now</c> is each batch's fetch time. A null batch is an unreadable response.</summary>
+    /// <summary>
+    /// One engine over the batches in order; <c>now</c> is each batch's fetch time. A null batch is an unreadable response.
+    /// <paramref name="prediction"/> null uses the starting thresholds (tests).
+    /// </summary>
     internal static TrackAuditResult Replay(
-        IEnumerable<PingBatch?> batches, Network network, TimeZoneInfo zone, TrackingOptions options)
+        IEnumerable<PingBatch?> batches, Network network, TimeZoneInfo zone, TrackingOptions options,
+        PredictionOptions? prediction = null)
     {
         var result = new TrackAuditResult();
-        var engine = new Engine.Engine(network, new LineOriginTimeMatcher(options), new ScheduleDelayPredictor(), options, zone);
+        var engine = AuditInputs.CreateEngine(network, zone, options, prediction ?? new PredictionOptions());
         engine.StepObserver = step =>
         {
             if (!result.Steps.TryGetValue(step.Vehicle, out var list))

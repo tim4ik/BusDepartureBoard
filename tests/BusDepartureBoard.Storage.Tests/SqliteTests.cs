@@ -119,6 +119,39 @@ public sealed class SqliteTests : IDisposable
     }
 
     [Fact]
+    public void Sink_keeps_the_stop_index_that_tells_two_calls_at_one_stop_apart()
+    {
+        _db.Migrate();
+        var trip = new TripRef("bods:loop", new DateOnly(2026, 11, 25));
+        var at = new DateTimeOffset(2026, 11, 25, 8, 0, 0, TimeSpan.Zero);
+        var vehicle = new VehicleId("FYOR", "v1");
+
+        new SqlitePassageSink(_db).Write(
+        [
+            new StopPassage(trip, vehicle, "3290YK0001", at, Interpolated: false, StopIndex: 0),
+            new StopPassage(trip, vehicle, "3290YK0001", at.AddMinutes(20), Interpolated: false, StopIndex: 9),
+            new StopPassage(trip, vehicle, "3290YK0002", at.AddMinutes(5), Interpolated: false),
+        ]);
+
+        Assert.Equal(9, Scalar("SELECT stop_index FROM stop_passages WHERE passed_at_ms = " + at.AddMinutes(20).ToUnixTimeMilliseconds()));
+        Assert.Equal(1, Scalar("SELECT count(*) FROM stop_passages WHERE stop_index IS NULL"));
+    }
+
+    [Fact]
+    public void Predictions_accept_every_source_the_api_sends()
+    {
+        _db.Migrate();
+
+        foreach (var source in new[] { "live", "inferred", "schedule" })
+        {
+            Scalar("INSERT INTO predictions (made_at_ms, trip_id, service_date, stop_atco, predicted_at_ms, horizon_seconds, source) " +
+                $"VALUES (0, 't', '2026-11-25', 's', 0, 0, '{source}'); SELECT changes();");
+        }
+
+        Assert.Equal(3, Scalar("SELECT count(*) FROM predictions"));
+    }
+
+    [Fact]
     public void Sink_ignores_an_empty_batch()
     {
         _db.Migrate();

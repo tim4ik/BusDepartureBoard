@@ -58,8 +58,8 @@ public static class NaptanStops
     /// <summary>Trimmed text, or null for blank and NaPTAN's placeholders ("N/A", "-").</summary>
     internal static string? Clean(string? text)
     {
-        var trimmed = text?.Trim();
-        return string.IsNullOrEmpty(trimmed) || trimmed is "N/A" or "n/a" or "-" ? null : trimmed;
+        var trimmed = FeedText.NullIfBlank(text);
+        return trimmed is "N/A" or "n/a" or "-" ? null : trimmed;
     }
 
     /// <summary>The first three characters of an ATCO code are its area; the digits-only ones are real areas.</summary>

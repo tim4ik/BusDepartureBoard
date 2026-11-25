@@ -209,7 +209,7 @@ public class TrackAuditTests
         Assert.Contains("FYOR", text);
         Assert.Contains("match rate            100.0%", text);
         Assert.Contains("passages              1", text);
-        Assert.Equal("-", TrackAuditReport.Pct(null));
+        Assert.Equal("-", AuditFormat.Pct(null));
     }
 
     [Fact]

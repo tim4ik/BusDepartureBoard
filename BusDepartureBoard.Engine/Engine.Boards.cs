@@ -45,16 +45,21 @@ public sealed partial class Engine
 
             live.Delays[track.Vehicle] = delay;
 
+            track.DelayImplausible = !EtaPolicy.IsBelievable(delay, _prediction);
+            if (track.DelayImplausible)
+            {
+                // Far more likely a wrong match than a real bus: the trip shows schedule-only, whatever the predictor.
+                op.ImplausibleDelays++;
+                continue;
+            }
+
             var progress = new TripProgress(
                 trip, track.DistanceAlongPattern, observed, delay,
                 SecondsSinceLastPing: Math.Max(0, (int)(now - ping.RecordedAt).TotalSeconds),
                 ReadyAt: ReadyAt(track, tripRef, trip));
             var etas = predictor.Predict(progress, Network, now);
-            track.DelayImplausible = etas.Count == 0 && !ScheduleDelayPredictor.IsBelievable(delay, _prediction);
-            if (track.DelayImplausible)
+            if (etas.Count == 0)
             {
-                // Far more likely a wrong match than a real bus: the trip shows schedule-only.
-                op.ImplausibleDelays++;
                 continue;
             }
 
@@ -67,13 +72,11 @@ public sealed partial class Engine
     }
 
     /// <summary>
-    /// Whether the bus is still at its origin before the trip's departure: within <see cref="PredictionOptions.AtTerminusMeters"/>
-    /// of the first stop along the route (a stand can lie a little beyond the stop) and observed before the departure time.
+    /// Whether the bus is still at its origin (<see cref="EtaPolicy.IsAtOrigin"/>) and observed before the trip's departure.
     /// </summary>
     private bool IsWaitingToStart(Trip trip, Pattern pattern, double distance, DateTimeOffset observed) =>
-        trip.StopTimes.Count > 0 && pattern.StopDistances.Count > 0
-        && distance <= pattern.StopDistances[0] + _prediction.AtTerminusMeters
-        && observed < ServiceTime.StartOfDay(trip.ServiceDate, _zone).AddSeconds(trip.StopTimes[0].DepartureSeconds);
+        trip.StopTimes.Count > 0 && EtaPolicy.IsAtOrigin(pattern, distance, _prediction)
+        && observed < trip.DepartureAt(0, _zone);
 
     /// <summary>
     /// When a bus standing at its origin can leave: the time it arrived at the terminus plus the layover, for a bus that
@@ -137,7 +140,7 @@ public sealed partial class Engine
             return false;
         }
 
-        var tripRef = new TripRef(trip.TripId, trip.ServiceDate);
+        var tripRef = trip.Ref;
         var furthest = _furthest.TryGetValue(tripRef, out var kept) && kept.PatternId == trip.PatternId ? kept.Distance : 0;
         if (_holders.TryGetValue(tripRef, out var holder) && _tracks.TryGetValue(holder, out var track)
             && track.Trip == tripRef && track.PatternId == trip.PatternId && !track.DelayImplausible)
@@ -148,14 +151,14 @@ public sealed partial class Engine
         return pattern.StopDistances[stopIndex] <= furthest - _prediction.PassedStopMeters;
     }
 
-    /// <summary>Forgets a trip an hour after its last scheduled arrival.</summary>
+    /// <summary>Forgets a trip's passed stops <see cref="PredictionOptions.ForgetPassedTripsAfter"/> after its last scheduled arrival.</summary>
     private void ForgetFinishedTrips(DateTimeOffset now)
     {
         List<TripRef>? done = null;
         foreach (var tripRef in _furthest.Keys)
         {
             if (!Network.Trips.TryGetValue(tripRef, out var trip)
-                || ServiceTime.StartOfDay(trip.ServiceDate, _zone).AddSeconds(trip.StopTimes[^1].ArrivalSeconds) + TimeSpan.FromHours(1) < now)
+                || trip.ArrivalAt(trip.StopTimes.Count - 1, _zone) + _prediction.ForgetPassedTripsAfter < now)
             {
                 (done ??= []).Add(tripRef);
             }
@@ -220,7 +223,7 @@ public sealed partial class Engine
             }
 
             var ready = arrival.At + _prediction.LayoverFor(track.Vehicle.Operator);
-            var scheduled = ServiceTime.StartOfDay(nextTrip.ServiceDate, _zone).AddSeconds(nextTrip.StopTimes[0].DepartureSeconds);
+            var scheduled = nextTrip.DepartureAt(0, _zone);
             if (ready <= scheduled)
             {
                 continue; // it arrived in time: an ordinary scheduled departure
@@ -301,7 +304,8 @@ public sealed partial class Engine
 
     /// <summary>
     /// A board per scope stop over <c>[now, now + horizon]</c>: the live ETAs, then the inferred ones, then the timetable
-    /// for every trip that is neither (leaving out the stops a vehicle already passed). Ordered by expected time, then trip id.
+    /// for every trip that is neither (leaving out the stops a vehicle already passed). In <see cref="BoardOrder"/> by the
+    /// time a rider is shown.
     /// </summary>
     private (Dictionary<string, IReadOnlyList<Departure>> Departures, int LiveTrips) BuildBoards(
         DateTimeOffset now, LiveTrips live, InferredTrips inferred, MatchStats stats)
@@ -318,7 +322,7 @@ public sealed partial class Engine
             foreach (var departure in Network.ScheduledDepartures(stop, now, end))
             {
                 var trip = departure.Trip;
-                var tripRef = new TripRef(trip.TripId, trip.ServiceDate);
+                var tripRef = trip.Ref;
                 if (live.Trips.Contains(tripRef) || inferred.Trips.Contains(tripRef) || IsPassed(trip, departure.StopIndex))
                 {
                     continue;
@@ -332,11 +336,7 @@ public sealed partial class Engine
 
             if (board.Count > 0)
             {
-                board.Sort(static (x, y) =>
-                {
-                    var c = x.Expected.CompareTo(y.Expected);
-                    return c != 0 ? c : string.CompareOrdinal(x.TripId, y.TripId);
-                });
+                board.Sort(static (x, y) => BoardOrder.Compare(x.Shown, x.TripId, y.Shown, y.TripId));
                 boards[stop] = board;
             }
         }
@@ -361,7 +361,10 @@ public sealed partial class Engine
 
             board.Add(new Departure(
                 trip.TripId, trip.Operator, trip.Line, trip.Headsign, eta.Scheduled, eta.Expected,
-                eta.Source, eta.SecondsSinceLastPing, eta.UncertaintySeconds, eta.StopIndex));
+                eta.Source, eta.SecondsSinceLastPing, eta.UncertaintySeconds, eta.StopIndex)
+            {
+                Shown = EtaPolicy.ShownTime(eta.Scheduled, eta.Expected, eta.Source, _prediction),
+            });
             var op = stats.For(trip.Operator);
             if (eta.Source == EtaSource.Live)
             {

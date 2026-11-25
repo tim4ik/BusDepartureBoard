@@ -29,8 +29,11 @@ internal sealed class JoinTally
     public int BlockRefSeen { get; private set; }
     public int BlockRefEqualsBlockId { get; private set; }
 
-    /// <summary>How the SIRI <c>DirectionRef</c> text pairs with the GTFS direction, over pings that found exactly one trip.</summary>
-    public Dictionary<(string Siri, TravelDirection Gtfs), int> Directions { get; } = [];
+    /// <summary>
+    /// How the direction the SIRI feed gave pairs with the GTFS direction, over pings that found exactly one trip. A ping whose
+    /// <c>DirectionRef</c> has no outbound/inbound meaning carries none, so it is not paired.
+    /// </summary>
+    public Dictionary<(TravelDirection Siri, TravelDirection Gtfs), int> Directions { get; } = [];
 
     public void Observe(VehiclePing ping, Network network, IReadOnlySet<(string Operator, string Line)> linesByOperator)
     {
@@ -103,9 +106,9 @@ internal sealed class JoinTally
 
     private void CompareWithTrips(VehiclePing ping, List<Trip> trips)
     {
-        if (trips.Count == 1 && ping.Direction is not null && trips[0].Direction is { } gtfs)
+        if (trips.Count == 1 && ping.Direction is { } siri && trips[0].Direction is { } gtfs)
         {
-            var pair = (ping.Direction, gtfs);
+            var pair = (siri, gtfs);
             Directions[pair] = Directions.GetValueOrDefault(pair) + 1;
         }
 

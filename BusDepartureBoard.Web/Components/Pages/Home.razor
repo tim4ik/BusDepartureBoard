@@ -2,6 +2,7 @@
 @attribute [StreamRendering(true)]
 
 @inject DeparturesApiClient Api
+@inject TimeZoneInfo Zone
 
 <PageTitle>Departures</PageTitle>
 
@@ -46,8 +47,8 @@ else
                             <td>@d.Line</td>
                             <td>@d.Destination</td>
                             <td>
-                                @d.DueText(now)
-                                @if (d.ScheduledNote is { } note)
+                                @d.DueText(now, Zone)
+                                @if (d.ScheduledNote(Zone) is { } note)
                                 {
                                     <small class="text-muted">(@note)</small>
                                 }
@@ -60,7 +61,7 @@ else
         }
         else
         {
-            <p>No departures in the next hour.</p>
+            <p>No departures in the next @WindowMinutes minutes.</p>
         }
     }
 }
@@ -70,6 +71,7 @@ else
     private string? Stop { get; set; }
 
     private const int MaxStops = 20;
+    private const int WindowMinutes = 60;
     private readonly DateTimeOffset now = DateTimeOffset.UtcNow;
     private StopInfo[]? stops;
     private readonly Dictionary<string, Departure[]> departures = [];
@@ -84,7 +86,7 @@ else
         // Every stop listed gets its board: a name like "Rail Station" matches many stops, and one left unqueried would
         // read as "no departures".
         stops = (await Api.SearchStopsAsync(Stop)).Take(MaxStops).ToArray();
-        var boards = await Task.WhenAll(stops.Select(s => Api.GetDeparturesAsync(s.Atco)));
+        var boards = await Task.WhenAll(stops.Select(s => Api.GetDeparturesAsync(s.Atco, WindowMinutes)));
         for (var i = 0; i < stops.Length; i++)
         {
             departures[stops[i].Atco] = boards[i];

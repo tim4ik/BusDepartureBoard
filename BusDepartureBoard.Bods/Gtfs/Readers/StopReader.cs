@@ -1,7 +1,7 @@
 using System.IO.Compression;
 using BusDepartureBoard.Domain;
 
-namespace BusDepartureBoard.Bods.Gtfs;
+namespace BusDepartureBoard.Bods.Gtfs.Readers;
 
 /// <summary>stops.txt, all in memory (about 32,000 rows for Yorkshire).</summary>
 internal static class StopReader

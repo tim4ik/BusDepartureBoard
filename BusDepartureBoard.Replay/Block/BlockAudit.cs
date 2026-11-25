@@ -1,10 +1,8 @@
-using System.Globalization;
-using BusDepartureBoard.Bods.Gtfs;
 using BusDepartureBoard.Domain;
+using BusDepartureBoard.Engine.Prediction;
 using BusDepartureBoard.Engine.Tracking;
 using BusDepartureBoard.Replay.Track;
-using BusDepartureBoard.Storage;
-using Microsoft.Extensions.Logging.Abstractions;
+using static BusDepartureBoard.Replay.AuditFormat;
 
 namespace BusDepartureBoard.Replay.Block;
 
@@ -34,9 +32,6 @@ internal sealed class BlockAuditResult
 /// </summary>
 internal static class BlockAudit
 {
-    /// <summary>A bus within this of its last stop is at the terminus (the same distance the engine uses).</summary>
-    private const double TerminusMeters = 300;
-
     public static async Task<int> RunAsync(string[] args)
     {
         var options = TrackAuditArgs.Parse(args, out var error);
@@ -46,25 +41,30 @@ internal static class BlockAudit
             return 2;
         }
 
-        var (scope, zone, tracking) = ScopeConfig.Load(options.ConfigPath);
+        var config = ScopeConfig.Load(options.ConfigPath);
         Console.WriteLine($"Loading {options.ZipPath} for {options.Date:yyyy-MM-dd} ...");
-        var network = GtfsNetworkLoader.Load(options.ZipPath, options.Date, scope, zone, NullLogger.Instance);
-        var archive = new GzipRawArchive(Microsoft.Extensions.Options.Options.Create(new ArchiveOptions { Directory = options.ArchiveDir }));
-        var (from, to) = ServiceTime.ClockDay(options.Date, zone);
-        var track = await TrackAudit.ReplayAsync(archive.ReadAsync(from, to), network, zone, tracking).ConfigureAwait(false);
+        var network = AuditInputs.LoadNetwork(options.ZipPath, options.Date, config);
+        var track = await TrackAudit.ReplayAsync(
+            AuditInputs.ReadDay(options.ArchiveDir, options.Date, config.Zone), network, config.Zone, config.Tracking,
+            config.Prediction).ConfigureAwait(false);
         if (track.Responses == 0)
         {
             Console.Error.WriteLine("No archived responses found for that date.");
             return 1;
         }
 
-        var result = Analyse(track, network, tracking);
+        var result = Analyse(track, network, config.Tracking, config.Prediction);
         Console.WriteLine($"{track.Responses} responses replayed.\n");
         Write(Console.Out, result);
         return 0;
     }
 
-    internal static BlockAuditResult Analyse(TrackAuditResult track, Network network, TrackingOptions tracking)
+    /// <summary>
+    /// Classifies every key change. "At the terminus" is <see cref="PredictionOptions.AtTerminusMeters"/> and "left the
+    /// origin" is <see cref="PredictionOptions.PassedStopMeters"/> along the new trip, the distances the engine itself uses.
+    /// </summary>
+    internal static BlockAuditResult Analyse(
+        TrackAuditResult track, Network network, TrackingOptions tracking, PredictionOptions prediction)
     {
         var result = new BlockAuditResult { Responses = track.Responses };
         foreach (var (vehicle, steps) in track.Steps)
@@ -82,7 +82,7 @@ internal static class BlockAudit
                     runStart--;
                 }
 
-                result.Switches.Add(Classify(vehicle, steps, runStart, i, network, tracking));
+                result.Switches.Add(Classify(vehicle, steps, runStart, i, network, tracking, prediction));
             }
 
             // A run that ended at its last stop and was the vehicle's last: no new key before it drove away or went quiet.
@@ -97,23 +97,25 @@ internal static class BlockAudit
     }
 
     private static BlockSwitch Classify(
-        VehicleId vehicle, List<AuditStep> steps, int runStart, int switchAt, Network network, TrackingOptions tracking)
+        VehicleId vehicle, List<AuditStep> steps, int runStart, int switchAt, Network network, TrackingOptions tracking,
+        PredictionOptions prediction)
     {
         var before = steps[switchAt - 1];
         var after = steps[switchAt];
         var (endLat, endLon) = LastStopPoint(before.Pattern);
 
         var timing = !AtLastStop(before, tracking) ? SwitchTiming.BeforeArrival
-            : Polylines.DistanceMeters(after.Lat, after.Lon, endLat, endLon) <= TerminusMeters ? SwitchTiming.WhileWaiting
+            : Polylines.DistanceMeters(after.Lat, after.Lon, endLat, endLon) <= prediction.AtTerminusMeters ? SwitchTiming.WhileWaiting
             : SwitchTiming.AfterDeparture;
 
         var (originLat, originLon) = Polylines.PointAt(after.Pattern.Polyline, after.Pattern.Cumulative, 0);
-        var sameTerminus = Polylines.DistanceMeters(originLat, originLon, endLat, endLon) <= TerminusMeters;
+        var sameTerminus = Polylines.DistanceMeters(originLat, originLon, endLat, endLon) <= prediction.AtTerminusMeters;
 
-        // The turnaround runs from the first ping at the last stop to the first one past 30 m along the new trip.
+        // The turnaround runs from the first ping at the last stop to the first one that has left the new trip's origin.
         TimeSpan? turnaround = null;
         var arrived = steps.Skip(runStart).Take(switchAt - runStart).FirstOrDefault(s => AtLastStop(s, tracking));
-        var left = steps.Skip(switchAt).TakeWhile(s => s.Trip == after.Trip).FirstOrDefault(s => s.DistanceAlongMeters > 30);
+        var left = steps.Skip(switchAt).TakeWhile(s => s.Trip == after.Trip)
+            .FirstOrDefault(s => s.DistanceAlongMeters > prediction.PassedStopMeters);
         if (arrived is not null && left is not null)
         {
             turnaround = left.At - arrived.At;
@@ -146,7 +148,7 @@ internal static class BlockAudit
                 + (switches.Count >= 10 && next < 0.9 * switches.Count ? "  -> switch inference off for this operator" : ""));
             output.WriteLine($"  not the block's next  same terminus {switches.Count(s => !s.IsNextInBlock && s.SameTerminus)}, elsewhere {switches.Count(s => !s.IsNextInBlock && !s.SameTerminus)}");
             output.WriteLine($"  ended with no new key {result.EndedWithoutKey.GetValueOrDefault(group.Key)}");
-            output.WriteLine($"  turnaround (waiting)  p10 {Seconds(Percentile(turnarounds, 0.1))}, median {Seconds(Percentile(turnarounds, 0.5))} ({turnarounds.Count} switches)");
+            output.WriteLine($"  turnaround (waiting)  p10 {Seconds(AuditStats.Percentile(turnarounds, 0.1))}, median {Seconds(AuditStats.Percentile(turnarounds, 0.5))} ({turnarounds.Count} switches)");
             output.WriteLine();
         }
 
@@ -155,14 +157,4 @@ internal static class BlockAudit
             output.WriteLine("No key switches found.");
         }
     }
-
-    /// <summary>Nearest rank over a sorted sample.</summary>
-    internal static double? Percentile(List<double> sorted, double p) =>
-        sorted.Count == 0 ? null : sorted[Math.Clamp((int)Math.Ceiling(p * sorted.Count) - 1, 0, sorted.Count - 1)];
-
-    private static string Pct(int part, int whole) =>
-        whole == 0 ? "-" : (100.0 * part / whole).ToString("0.0", CultureInfo.InvariantCulture) + "%";
-
-    private static string Seconds(double? value) =>
-        value is { } v ? v.ToString("0", CultureInfo.InvariantCulture) + " s" : "-";
 }

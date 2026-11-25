@@ -5,11 +5,12 @@ namespace BusDepartureBoard.Replay.Board;
 
 /// <summary>
 /// One call of a trip on one stop's board at one tick. <paramref name="StopIndex"/> is the call's index in the trip's stops:
-/// a route that serves the stop twice has two calls.
+/// a route that serves the stop twice has two calls. <paramref name="Shown"/> is the time riders saw (see
+/// <see cref="Departure.Shown"/>); null means the same as <paramref name="Expected"/>.
 /// </summary>
 internal sealed record BoardObservation(
     int Tick, DateTimeOffset At, string TripId, DateTimeOffset Scheduled, DateTimeOffset Expected, EtaSource Source,
-    int? StopIndex = null);
+    int? StopIndex = null, DateTimeOffset? Shown = null);
 
 /// <summary>A stop passage the engine reported, and the tick that reported it (when the engine learned of it).</summary>
 internal sealed record BoardPassage(
@@ -45,7 +46,8 @@ internal sealed record StopSummary(
     double? MedianAbsError5Seconds,
     double? MedianAbsError10Seconds,
     int InferredPassed,
-    int EarlyMisses)
+    int EarlyMisses,
+    double? MedianAbsShownErrorSeconds)
 {
     /// <summary>A jump in expected time between two consecutive ticks over this is reported.</summary>
     public static readonly TimeSpan JumpLimit = TimeSpan.FromMinutes(2);
@@ -84,6 +86,7 @@ internal sealed record StopSummary(
         var errors = new List<double>();
         var errors5 = new List<double>();
         var errors10 = new List<double>();
+        var shownErrors = new List<double>();
         int inferredPassed = 0, earlyMisses = 0;
         foreach (var passage in record.Passages)
         {
@@ -106,6 +109,7 @@ internal sealed record StopSummary(
             AddError(errors, observations, passage, TimeSpan.Zero);
             AddError(errors5, observations, passage, TimeSpan.FromMinutes(5));
             AddError(errors10, observations, passage, TimeSpan.FromMinutes(10));
+            AddError(shownErrors, observations, passage, TimeSpan.Zero, shown: true);
 
             var inferred = observations.LastOrDefault(o => o.Source == EtaSource.Inferred && o.At <= passage.PassedAt);
             if (inferred is not null)
@@ -125,29 +129,22 @@ internal sealed record StopSummary(
             maxJump, jumps,
             record.Observations.Count(o => o.Source == EtaSource.Live && o.Expected < o.At),
             lingering, maxLinger, record.Passages.Count,
-            Median(errors), Median(errors5), Median(errors10),
-            inferredPassed, earlyMisses);
+            AuditStats.Median(errors), AuditStats.Median(errors5), AuditStats.Median(errors10),
+            inferredPassed, earlyMisses, AuditStats.Median(shownErrors));
     }
 
-    /// <summary>The error of the last live ETA seen at least <paramref name="before"/> ahead of the passage.</summary>
-    private static void AddError(List<double> into, List<BoardObservation> observations, BoardPassage passage, TimeSpan before)
+    /// <summary>
+    /// The error of the last live ETA seen at least <paramref name="before"/> ahead of the passage: of the predicted time, or
+    /// with <paramref name="shown"/> of the time riders saw.
+    /// </summary>
+    private static void AddError(
+        List<double> into, List<BoardObservation> observations, BoardPassage passage, TimeSpan before, bool shown = false)
     {
         var last = observations.LastOrDefault(o => o.Source == EtaSource.Live && o.At <= passage.PassedAt - before);
         if (last is not null)
         {
-            into.Add(Math.Abs((last.Expected - passage.PassedAt).TotalSeconds));
+            var time = shown ? last.Shown ?? last.Expected : last.Expected;
+            into.Add(Math.Abs((time - passage.PassedAt).TotalSeconds));
         }
-    }
-
-    private static double? Median(List<double> values)
-    {
-        if (values.Count == 0)
-        {
-            return null;
-        }
-
-        values.Sort();
-        var mid = values.Count / 2;
-        return values.Count % 2 == 1 ? values[mid] : (values[mid - 1] + values[mid]) / 2;
     }
 }

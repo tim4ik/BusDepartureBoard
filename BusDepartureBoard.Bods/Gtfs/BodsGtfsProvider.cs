@@ -6,13 +6,14 @@ using Microsoft.Extensions.Options;
 namespace BusDepartureBoard.Bods.Gtfs;
 
 /// <summary>
-/// Loads the BODS regional GTFS zip (Yorkshire), filtered to the scope's bounding box, into an immutable <see cref="Network"/>.
+/// Loads the configured BODS regional GTFS zip, filtered to the scope's bounding box, into an immutable <see cref="Network"/>.
 /// Checks file date and calendar end dates on load and keeps the last good zip if a download fails. If no zip can be
 /// found or read, it returns an empty network so the API still starts.
 /// </summary>
 public sealed class BodsGtfsProvider(
     GtfsCache cache,
     IOptions<ScopeOptions> scope,
+    IOptions<BlockLinkOptions> blockLinks,
     TimeZoneInfo zone,
     ILogger<BodsGtfsProvider> log,
     NaptanCache? naptan = null) : INetworkProvider
@@ -44,7 +45,7 @@ public sealed class BodsGtfsProvider(
         try
         {
             // The parse is CPU-bound and takes seconds: keep it off the caller's thread.
-            var network = await Task.Run(() => GtfsNetworkLoader.Load(path, serviceDate, scope.Value, zone, log, ct), ct)
+            var network = await Task.Run(() => GtfsNetworkLoader.Load(path, serviceDate, scope.Value, zone, log, blockLinks.Value, ct), ct)
                 .ConfigureAwait(false);
             return await AddStopDetailAsync(network, ct).ConfigureAwait(false);
         }

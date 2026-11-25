@@ -94,7 +94,7 @@ public class PredictorTests
         var etas = Predict(500, delaySeconds, Eight.AddHours(-2));
 
         Assert.Equal(believable, etas.Count > 0);
-        Assert.Equal(believable, ScheduleDelayPredictor.IsBelievable(delaySeconds, new PredictionOptions()));
+        Assert.Equal(believable, EtaPolicy.IsBelievable(delaySeconds, new PredictionOptions()));
     }
 
     [Fact]

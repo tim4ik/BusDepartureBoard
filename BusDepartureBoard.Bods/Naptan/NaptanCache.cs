@@ -5,13 +5,21 @@ namespace BusDepartureBoard.Bods.Naptan;
 
 /// <summary>
 /// Keeps one NaPTAN CSV per ATCO area on disk and reads them. A file younger than <see cref="BodsOptions.NaptanMaxAge"/> is
-/// used as it is. Otherwise the download streams to a <c>.tmp</c> file that replaces the cached one only once it parses as
-/// NaPTAN, so a failed or partial download never destroys the last good file. Everything here is best effort: stop detail is
+/// used as it is. Otherwise a download replaces the cached file only once it parses as NaPTAN (see
+/// <see cref="CachedDownload"/>), so a failed or partial download never destroys the last good file. Everything here is
+/// best effort: stop detail is
 /// a nicety, so any failure is logged and the stops simply go without it.
 /// </summary>
 public sealed class NaptanCache(HttpClient http, IOptions<BodsOptions> options, TimeProvider time, ILogger<NaptanCache> log)
 {
     private string CacheDirectory => options.Value.NaptanCacheDirectory;
+
+    /// <summary>Throws on anything that is not a NaPTAN stops file, such as an HTML error page.</summary>
+    private static void VerifyNaptan(string path)
+    {
+        using var check = File.OpenRead(path);
+        NaptanStops.Read(check);
+    }
 
     public string PathFor(string area) => Path.Combine(CacheDirectory, area + "Stops.csv");
 
@@ -65,7 +73,7 @@ public sealed class NaptanCache(HttpClient http, IOptions<BodsOptions> options, 
         catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested)
         {
             log.LogWarning("NaPTAN area {Area} could not be loaded ({Error}); its stops go without detail.",
-                area, $"{ex.GetType().Name}: {ex.Message}");
+                area, FeedText.Describe(ex));
             return [];
         }
     }
@@ -80,39 +88,19 @@ public sealed class NaptanCache(HttpClient http, IOptions<BodsOptions> options, 
             return existing;
         }
 
-        var temp = path + ".tmp";
         try
         {
-            Directory.CreateDirectory(CacheDirectory);
-            using (var response = await http.GetAsync(
-                       string.Format(System.Globalization.CultureInfo.InvariantCulture, urlTemplate, area),
-                       HttpCompletionOption.ResponseHeadersRead, budget).ConfigureAwait(false))
-            {
-                response.EnsureSuccessStatusCode();
-                await using var file = File.Create(temp);
-                await response.Content.CopyToAsync(file, budget).ConfigureAwait(false);
-            }
-
-            await using (var check = File.OpenRead(temp))
-            {
-                NaptanStops.Read(check); // throws on anything that is not a NaPTAN stops file
-            }
-
-            File.Move(temp, path, overwrite: true);
+            using var response = await http.GetAsync(
+                string.Format(System.Globalization.CultureInfo.InvariantCulture, urlTemplate, area),
+                HttpCompletionOption.ResponseHeadersRead, budget).ConfigureAwait(false);
+            response.EnsureSuccessStatusCode();
+            await CachedDownload.ReplaceAsync(response, path, VerifyNaptan, budget).ConfigureAwait(false);
             return path;
         }
         catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested)
         {
             log.LogWarning("NaPTAN download for area {Area} failed ({Error}); {Fallback}.", area,
-                $"{ex.GetType().Name}: {ex.Message}", existing is null ? "no cached file" : "using the cached file");
-            try
-            {
-                File.Delete(temp);
-            }
-            catch (IOException)
-            {
-            }
-
+                FeedText.Describe(ex), existing is null ? "no cached file" : "using the cached file");
             return existing;
         }
     }

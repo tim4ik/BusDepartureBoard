@@ -22,7 +22,7 @@ public static class Schedule
             return 0;
         }
 
-        var seconds = (at - ServiceTime.StartOfDay(trip.ServiceDate, zone)).TotalSeconds;
+        var seconds = (at - trip.DayStart(zone)).TotalSeconds;
         if (seconds <= times[0].DepartureSeconds)
         {
             return 0;
@@ -64,7 +64,7 @@ public static class Schedule
     /// Zero-length segments (two stops projected to one point) are skipped.
     /// </summary>
     public static DateTimeOffset TimeAt(
-        Trip trip, Pattern pattern, double meters, DateTimeOffset at, TimeZoneInfo zone, double atStopMeters = 30)
+        Trip trip, Pattern pattern, double meters, DateTimeOffset at, TimeZoneInfo zone, double atStopMeters)
     {
         var times = trip.StopTimes;
         var distances = pattern.StopDistances;
@@ -74,7 +74,7 @@ public static class Schedule
             return at;
         }
 
-        var start = ServiceTime.StartOfDay(trip.ServiceDate, zone);
+        var start = trip.DayStart(zone);
 
         var nearest = -1;
         var nearestGap = atStopMeters;

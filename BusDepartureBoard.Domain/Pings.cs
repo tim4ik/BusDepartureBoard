@@ -3,7 +3,10 @@ namespace BusDepartureBoard.Domain;
 /// <summary>Vehicle identity is (operator, vehicle ref).</summary>
 public readonly record struct VehicleId(string Operator, string VehicleRef);
 
-/// <summary>Canonical vehicle position. Optional SIRI fields stay nullable; nothing past the adapters sees SIRI names.</summary>
+/// <summary>
+/// Canonical vehicle position. Optional feed fields stay nullable; nothing past the adapters sees SIRI names or values.
+/// <paramref name="Direction"/> is null when the feed gave none or one with no outbound/inbound meaning (such as clockwise).
+/// </summary>
 public sealed record VehiclePing(
     VehicleId Vehicle,
     DateTimeOffset RecordedAt,
@@ -12,7 +15,7 @@ public sealed record VehiclePing(
     double? Bearing,
     string? Line,
     string? PublishedLineName,
-    string? Direction,
+    TravelDirection? Direction,
     string? OriginStop,
     DateTimeOffset? OriginAimedDeparture,
     string? JourneyRef,

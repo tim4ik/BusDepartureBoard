@@ -129,7 +129,7 @@ public class EndpointTests : IClassFixture<EndpointTests.Host>
     }
 
     [Fact]
-    public async Task A_bus_up_to_two_minutes_late_shows_its_scheduled_time_and_an_early_bus_keeps_its_own()
+    public async Task Expected_on_the_wire_is_the_time_the_engine_shows_riders_in_board_order()
     {
         var departures = await GetJson($"/v1/stops/{Fixtures.Station}/departures");
 
@@ -140,7 +140,7 @@ public class EndpointTests : IClassFixture<EndpointTests.Host>
         Assert.Equal(scheduled, shown["bods:edge"]); // exactly the grace, inferred too
         Assert.Equal(scheduled.AddMinutes(-1), shown["bods:early"]); // early stays early
         Assert.Equal(scheduled, shown["bods:booked"]);
-        // Ordered by the time shown: the early bus first, then the three at 08:20 by trip id.
+        // The engine's order is kept: by the time shown, the early bus first, then the three at 08:20 by trip id.
         Assert.Equal(["bods:early", "bods:booked", "bods:edge", "bods:slight"],
             departures.EnumerateArray().Select(d => d.GetProperty("tripId").GetString()!));
     }

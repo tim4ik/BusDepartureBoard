@@ -21,13 +21,13 @@ public sealed partial class Engine(
     Network network,
     ITripMatcher matcher,
     IEtaPredictor predictor,
+    TimeZoneInfo zone,
     TrackingOptions? trackingOptions = null,
-    TimeZoneInfo? zone = null,
     PredictionOptions? predictionOptions = null)
 {
     private readonly TrackingOptions _options = trackingOptions ?? new TrackingOptions();
     private readonly PredictionOptions _prediction = predictionOptions ?? new PredictionOptions();
-    private readonly TimeZoneInfo _zone = zone ?? TimeZoneInfo.FindSystemTimeZoneById("Europe/London");
+    private readonly TimeZoneInfo _zone = zone;
     private readonly Dictionary<VehicleId, VehicleTrack> _tracks = [];
     private readonly Dictionary<TripRef, VehicleId> _holders = [];
 
@@ -151,7 +151,7 @@ public sealed partial class Engine(
         var key = MatchKey.From(ping);
         if (track.Trip is not null && key is { } k && (track.MatchedKey is not { } held || !k.SameTrip(held)))
         {
-            // A new key is the next trip in the vehicle's block. (Block chaining is target work.)
+            // A new key means a new trip, usually the next one in the vehicle's block: match it afresh.
             Release(track);
             track.State = TrackState.Unmatched;
         }
@@ -301,7 +301,7 @@ public sealed partial class Engine(
             var observed = Math.Abs(stopDistance - from) <= _options.PassageObservedMeters
                 || Math.Abs(stopDistance - to) <= _options.PassageObservedMeters;
             passages.Add(new StopPassage(
-                new TripRef(trip.TripId, trip.ServiceDate),
+                trip.Ref,
                 track.Vehicle,
                 pattern.StopAtcoCodes[i],
                 startedAt + elapsed * share,

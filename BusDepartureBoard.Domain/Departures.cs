@@ -14,9 +14,36 @@ public sealed record Departure(
     EtaSource Source,
     int? LastSeenSeconds,
     double? UncertaintySeconds,
-    int? StopIndex = null);
+    int? StopIndex = null)
+{
+    private readonly DateTimeOffset? _shown;
 
-/// <summary>Immutable; replaced each tick. Generation increments per snapshot and feeds the ETag.</summary>
+    /// <summary>
+    /// The time a rider is shown, which the API sends as <c>expected</c>. The engine sets it by the board's display rule (a
+    /// slightly late bus shows its timetable time; see <c>EtaPolicy.ShownTime</c>). Left unset it is <see cref="Expected"/>,
+    /// and a copy made with <c>with { Expected = ... }</c> follows the new value.
+    /// </summary>
+    public DateTimeOffset Shown
+    {
+        get => _shown ?? Expected;
+        init => _shown = value;
+    }
+}
+
+/// <summary>The one order of everything on a board: by time, then trip id, so the output is stable.</summary>
+public static class BoardOrder
+{
+    public static int Compare(DateTimeOffset xAt, string xTrip, DateTimeOffset yAt, string yTrip)
+    {
+        var c = xAt.CompareTo(yAt);
+        return c != 0 ? c : string.CompareOrdinal(xTrip, yTrip);
+    }
+}
+
+/// <summary>
+/// Immutable; replaced each tick. Generation increments per snapshot and feeds the ETag. Each stop's board is in
+/// <see cref="BoardOrder"/> by <see cref="Departure.Shown"/>.
+/// </summary>
 public sealed record DepartureSnapshot(
     long Generation,
     DateTimeOffset GeneratedAt,

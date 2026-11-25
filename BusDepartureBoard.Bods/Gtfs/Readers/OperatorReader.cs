@@ -1,6 +1,6 @@
 using System.IO.Compression;
 
-namespace BusDepartureBoard.Bods.Gtfs;
+namespace BusDepartureBoard.Bods.Gtfs.Readers;
 
 internal sealed record Agency(string Noc, string Name);
 

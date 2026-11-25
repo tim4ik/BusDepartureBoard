@@ -72,7 +72,7 @@ public class SiriVmParserTests
         Assert.Equal(90, p.Bearing);
         Assert.Equal("X46", p.Line);
         Assert.Equal("X46", p.PublishedLineName);
-        Assert.Equal("inbound", p.Direction);
+        Assert.Equal(TravelDirection.Inbound, p.Direction);
         Assert.Equal("3290YYA00145", p.OriginStop);
         Assert.Equal(new DateTimeOffset(2026, 11, 23, 19, 50, 0, TimeSpan.Zero), p.OriginAimedDeparture);
         Assert.Equal("0108", p.JourneyRef);

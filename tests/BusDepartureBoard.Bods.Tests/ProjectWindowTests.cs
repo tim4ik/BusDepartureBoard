@@ -15,7 +15,8 @@ public class ProjectWindowTests
 
     private static PolylineProjection? Window(
         (double Lat, double Lon)[] line, (double Lat, double Lon) at, double min, double max, double? bearing = null) =>
-        Polylines.ProjectWindow(line, Polylines.CumulativeMeters(line), at.Lat, at.Lon, min, max, bearing);
+        Polylines.ProjectWindow(
+            line, Polylines.CumulativeMeters(line), at.Lat, at.Lon, min, max, BearingFilter.From(bearing, 90));
 
     [Fact]
     public void The_window_bounds_what_can_be_projected_onto()

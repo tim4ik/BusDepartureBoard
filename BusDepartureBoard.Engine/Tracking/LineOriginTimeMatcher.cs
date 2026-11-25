@@ -33,7 +33,7 @@ public sealed class LineOriginTimeMatcher(TrackingOptions? options = null) : ITr
             return new MatchResult(null, MatchOutcome.NoTrip);
         }
 
-        if (candidates.Count > 1 && TravelDirections.FromSiri(ping.Direction) is { } direction)
+        if (candidates.Count > 1 && ping.Direction is { } direction)
         {
             var sameWay = candidates.Where(c => net.Trips[c].Direction == direction).ToList();
             if (sameWay.Count > 0)

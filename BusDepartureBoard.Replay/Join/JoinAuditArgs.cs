@@ -1,5 +1,3 @@
-using System.Globalization;
-
 namespace BusDepartureBoard.Replay.Join;
 
 /// <summary>
@@ -14,42 +12,18 @@ internal sealed record JoinAuditArgs(string Source, string ZipPath, DateOnly? Da
     /// <summary>Returns null, with the reason in <paramref name="error"/>, when the arguments are not usable.</summary>
     public static JoinAuditArgs? Parse(string[] args, out string? error)
     {
-        error = null;
-        var positional = new List<string>();
-        DateOnly? date = null;
-        string? config = null;
-
-        for (var i = 0; i < args.Length; i++)
+        var parsed = AuditArgs.Parse(args, [], out error);
+        if (parsed is null)
         {
-            switch (args[i])
-            {
-                case "--date" or "--config" when i + 1 >= args.Length:
-                    error = $"{args[i]} needs a value.";
-                    return null;
-                case "--date":
-                    if (!DateOnly.TryParseExact(args[++i], "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var d))
-                    {
-                        error = "--date must be yyyy-MM-dd.";
-                        return null;
-                    }
-
-                    date = d;
-                    break;
-                case "--config":
-                    config = args[++i];
-                    break;
-                default:
-                    positional.Add(args[i]);
-                    break;
-            }
+            return null;
         }
 
-        if (positional.Count != 2)
+        if (parsed.Positional.Count != 2)
         {
             error = Usage;
             return null;
         }
 
-        return new JoinAuditArgs(positional[0], positional[1], date, config);
+        return new JoinAuditArgs(parsed.Positional[0], parsed.Positional[1], parsed.Date, parsed.Config);
     }
 }

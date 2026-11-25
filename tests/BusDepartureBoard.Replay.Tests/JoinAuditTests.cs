@@ -36,7 +36,7 @@ public class JoinTallyTests
     }
 
     private static VehiclePing Ping(
-        string? line = "4", string? origin = "450A", DateTimeOffset? aimed = null, string? direction = "outbound",
+        string? line = "4", string? origin = "450A", DateTimeOffset? aimed = null, TravelDirection? direction = TravelDirection.Outbound,
         string? journey = null, string? block = null, string op = "FYOR") =>
         new(new VehicleId(op, "v1"), Nine, 53.95, -1.05, null, line, null, direction, origin,
             origin is null ? null : aimed ?? Nine, journey, block);
@@ -59,7 +59,7 @@ public class JoinTallyTests
         var tally = Observe(NetworkWith("t1"), Ping());
 
         Assert.Equal((1, 1, 1, 0, 0), (tally.Pings, tally.Keyed, tally.One, tally.Zero, tally.Several));
-        Assert.Equal(1, tally.Directions[("outbound", TravelDirection.Outbound)]);
+        Assert.Equal(1, tally.Directions[(TravelDirection.Outbound, TravelDirection.Outbound)]);
     }
 
     [Fact]
@@ -118,7 +118,7 @@ public class JoinTallyTests
         JoinAuditReport.Write(output, tallies);
         Assert.Contains("FYOR", output.ToString());
         Assert.Contains("50.0%", output.ToString());
-        Assert.Equal("-", JoinAuditReport.Pct(0, 0));
+        Assert.Equal("-", AuditFormat.Pct(0, 0));
     }
 }
 
@@ -179,8 +179,8 @@ public class ScopeConfigTests : IDisposable
     {
         var path = Write("""
             { "BusEta": {
-                "Scope": { "BoundingBox": { "MinLat": 53.9, "MaxLat": 54.0, "MinLon": -1.2, "MaxLon": -1.0 }, "Operators": "FYOR" },
-                "TimeZone": "Europe/Paris" } }
+                "Scope": { "BoundingBox": { "MinLat": 53.9, "MaxLat": 54.0, "MinLon": -1.2, "MaxLon": -1.0 }, "Operators": "FYOR",
+                           "TimeZone": "Europe/Paris" } } }
             """);
 
         var config = ScopeConfig.Load(path);
@@ -194,8 +194,8 @@ public class ScopeConfigTests : IDisposable
     [Fact]
     public void Tracking_thresholds_come_from_the_config_file_and_default_when_absent()
     {
-        var tuned = ScopeConfig.Load(Write("{ \"BusEta\": { \"Scope\": { }, \"Tracking\": { \"OffRouteMeters\": 100 } } }"));
-        var plain = ScopeConfig.Load(Write("{ \"BusEta\": { \"Scope\": { } } }"));
+        var tuned = ScopeConfig.Load(Write("{ \"BusEta\": { \"Scope\": { \"TimeZone\": \"UTC\" }, \"Tracking\": { \"OffRouteMeters\": 100 } } }"));
+        var plain = ScopeConfig.Load(Write("{ \"BusEta\": { \"Scope\": { \"TimeZone\": \"UTC\" } } }"));
 
         Assert.Equal(100, tuned.Tracking.OffRouteMeters);
         Assert.Equal(new TrackingOptions().SeedWindowMeters, tuned.Tracking.SeedWindowMeters);
@@ -203,9 +203,22 @@ public class ScopeConfigTests : IDisposable
     }
 
     [Fact]
-    public void The_zone_defaults_to_london()
+    public void A_missing_or_unknown_zone_is_an_argument_error()
     {
-        Assert.Equal("Europe/London", ScopeConfig.Load(Write("{ \"BusEta\": { \"Scope\": { } } }")).Zone.Id);
+        Assert.Throws<ArgumentException>(() => ScopeConfig.Load(Write("{ \"BusEta\": { \"Scope\": { } } }")));
+        Assert.Throws<ArgumentException>(
+            () => ScopeConfig.Load(Write("{ \"BusEta\": { \"Scope\": { \"TimeZone\": \"Mars/Olympus\" } } }")));
+    }
+
+    [Fact]
+    public void Prediction_and_block_link_thresholds_come_from_the_config_file()
+    {
+        var config = ScopeConfig.Load(Write(
+            "{ \"BusEta\": { \"Scope\": { \"TimeZone\": \"UTC\" }, \"Prediction\": { \"AtTerminusMeters\": 250 }, " +
+            "\"BlockLinks\": { \"MaxTerminusMeters\": 150 } } }"));
+
+        Assert.Equal(250, config.Prediction.AtTerminusMeters);
+        Assert.Equal(150, config.BlockLinks.MaxTerminusMeters);
     }
 
     [Fact]

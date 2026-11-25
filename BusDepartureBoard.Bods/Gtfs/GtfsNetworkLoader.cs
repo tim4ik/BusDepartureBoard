@@ -8,8 +8,9 @@ using Microsoft.Extensions.Logging;
 namespace BusDepartureBoard.Bods.Gtfs;
 
 /// <summary>
-/// Builds a <see cref="Network"/> from a GTFS zip on disk. Synchronous and CPU-bound (about 1.5 GB of CSV for the
-/// Yorkshire file), so callers run it off the request path. The Replay audit calls it directly.
+/// Builds a <see cref="Network"/> from a GTFS zip on disk. Synchronous and CPU-bound (a regional file is over a GB of
+/// CSV), so callers run it off the request path. The Replay audit calls it directly. <paramref name="blockLinks"/> null
+/// uses the starting thresholds.
 /// </summary>
 public static class GtfsNetworkLoader
 {
@@ -19,6 +20,7 @@ public static class GtfsNetworkLoader
         ScopeOptions scope,
         TimeZoneInfo zone,
         ILogger log,
+        BlockLinkOptions? blockLinks = null,
         CancellationToken ct = default)
     {
         var clock = Stopwatch.StartNew();
@@ -28,7 +30,8 @@ public static class GtfsNetworkLoader
         using var zip = ZipFile.OpenRead(zipPath);
         var feed = GtfsReader.Read(zip, window, scope.BoundingBox, operators, ct);
 
-        var network = NetworkBuilder.Build(feed, window, zone, BuildVersion(zip, zipPath, feed.FileDate ?? serviceDate));
+        var network = NetworkBuilder.Build(
+            feed, window, zone, BuildVersion(zip, zipPath, feed.FileDate ?? serviceDate), blockLinks ?? new BlockLinkOptions());
         clock.Stop();
 
         GtfsLoadReport.Log(network, feed.Stats, clock.Elapsed, log);

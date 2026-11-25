@@ -12,10 +12,7 @@ namespace BusDepartureBoard.Replay.Track;
 internal static class TrackAuditMap
 {
     public static string FileName(VehicleId vehicle) =>
-        "track-" + Sanitise(vehicle.Operator) + "-" + Sanitise(vehicle.VehicleRef) + ".html";
-
-    private static string Sanitise(string text) =>
-        string.Concat(text.Select(c => char.IsLetterOrDigit(c) || c is '-' or '_' ? c : '_'));
+        "track-" + AuditFormat.FileSafe(vehicle.Operator) + "-" + AuditFormat.FileSafe(vehicle.VehicleRef) + ".html";
 
     /// <summary>
     /// The page for <paramref name="steps"/>, showing the longest run: a seed and the pings tracked after it. Every match

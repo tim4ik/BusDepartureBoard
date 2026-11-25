@@ -140,7 +140,7 @@ internal static class TestNetwork
     /// </summary>
     public static VehiclePing Ping(
         DateTimeOffset at, double east, double north = 0, string vehicle = "V1", string op = "OP",
-        double? bearing = 90, string? line = "1", string? published = null, string? direction = "outbound",
+        double? bearing = 90, string? line = "1", string? published = null, TravelDirection? direction = TravelDirection.Outbound,
         string? origin = "S0", DateTimeOffset? aimed = null, bool keyed = true)
     {
         var (lat, lon) = At(east, north);

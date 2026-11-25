@@ -1,4 +1,5 @@
 using BusDepartureBoard.Domain;
+using BusDepartureBoard.Engine.Prediction;
 using BusDepartureBoard.Engine.Tracking;
 using static BusDepartureBoard.Engine.Tests.TestNetwork;
 
@@ -11,7 +12,7 @@ public class ScheduleTests
     private static readonly Trip Trip = MakeTrip("t1", Pattern, 8 * 3600);
 
     private static DateTimeOffset TimeAt(Trip trip, Pattern pattern, double meters, DateTimeOffset at) =>
-        Schedule.TimeAt(trip, pattern, meters, at, TimeZoneInfo.Utc);
+        Schedule.TimeAt(trip, pattern, meters, at, TimeZoneInfo.Utc, new PredictionOptions().PassedStopMeters);
 
     [Fact]
     public void Between_stops_the_time_is_linear()

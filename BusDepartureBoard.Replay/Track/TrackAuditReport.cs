@@ -1,5 +1,5 @@
-using System.Globalization;
 using BusDepartureBoard.Domain;
+using static BusDepartureBoard.Replay.AuditFormat;
 
 namespace BusDepartureBoard.Replay.Track;
 
@@ -23,10 +23,4 @@ internal static class TrackAuditReport
             output.WriteLine();
         }
     }
-
-    internal static string Pct(double? ratio) =>
-        ratio is { } r ? (r * 100).ToString("0.0", CultureInfo.InvariantCulture) + "%" : "-";
-
-    internal static string Num(double? value) =>
-        value is { } v ? v.ToString("0.0", CultureInfo.InvariantCulture) : "-";
 }

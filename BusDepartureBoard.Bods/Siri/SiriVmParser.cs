@@ -216,7 +216,7 @@ public static class SiriVmParser
             bearingDeg,
             Clean(line),
             Clean(lineName),
-            Clean(direction),
+            TravelDirections.FromSiri(direction),
             Clean(origin),
             ParseTime(originAimed, counters),
             Clean(framedJourney) ?? Clean(journey),
@@ -226,7 +226,7 @@ public static class SiriVmParser
     private static void Skip(Dictionary<string, int> skipped, string reason) =>
         skipped[reason] = skipped.GetValueOrDefault(reason) + 1;
 
-    private static string? Clean(string? s) => string.IsNullOrWhiteSpace(s) ? null : s.Trim();
+    private static string? Clean(string? s) => FeedText.NullIfBlank(s);
 
     private static bool TryParseCoordinate(string? s, double limit, out double value) =>
         double.TryParse(Clean(s), NumberStyles.Float, CultureInfo.InvariantCulture, out value)

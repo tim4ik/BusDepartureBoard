@@ -1,7 +1,7 @@
 using System.IO.Compression;
 using BusDepartureBoard.Domain;
 
-namespace BusDepartureBoard.Bods.Gtfs;
+namespace BusDepartureBoard.Bods.Gtfs.Readers;
 
 /// <summary>
 /// stop_times.txt is 700 MB for Yorkshire, so it is read twice with span lookups rather than held in memory: once to
