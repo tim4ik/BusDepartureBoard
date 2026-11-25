@@ -72,6 +72,7 @@ dotnet run --project BusDepartureBoard.AppHost            # full app (needs Para
 
 - **Comments explain why.** Look at `PredictionOptions` or `StopEndpoints.ShownExpected` for examples. Write full sentences and keep them current when behaviour changes.
 - **Options are records** with `init` properties and defaults. Domain types are immutable where they can be.
+- **Folders group a project by area, and namespaces follow folders.** For example, `Engine/Tracking` is `BusDepartureBoard.Engine.Tracking`. Put a new file in the folder of its area, and mirror that folder in its test project. `Engine.cs`, `Engine.Boards.cs` and `MatchStats.cs` stay at the root of `Engine` because the whole tick uses them.
 - **Local data is ignored by git.** Don't commit anything under `data/`, or the untracked design notes in the repo root (`Block N — *.md`, `Bus ETA Service — Architecture.md`, `*.yml`).
 
 ## Git

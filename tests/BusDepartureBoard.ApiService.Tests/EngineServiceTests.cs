@@ -1,7 +1,9 @@
 using System.Threading.Channels;
 using BusDepartureBoard.ApiService.Services;
 using BusDepartureBoard.Domain;
-using BusDepartureBoard.Engine;
+using BusDepartureBoard.Engine.Prediction;
+using BusDepartureBoard.Engine.Publishing;
+using BusDepartureBoard.Engine.Tracking;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Time.Testing;
 

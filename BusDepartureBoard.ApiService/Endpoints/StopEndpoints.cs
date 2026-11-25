@@ -1,5 +1,6 @@
 using BusDepartureBoard.Domain;
-using BusDepartureBoard.Engine;
+using BusDepartureBoard.Engine.Prediction;
+using BusDepartureBoard.Engine.Publishing;
 using Microsoft.Net.Http.Headers;
 
 namespace BusDepartureBoard.ApiService.Endpoints;

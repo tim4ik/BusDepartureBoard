@@ -1,5 +1,6 @@
 using System.Net;
-using BusDepartureBoard.Engine;
+using BusDepartureBoard.Engine.Prediction;
+using BusDepartureBoard.Engine.Publishing;
 using Microsoft.AspNetCore.TestHost;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;

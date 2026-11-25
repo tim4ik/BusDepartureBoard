@@ -1,4 +1,6 @@
 using BusDepartureBoard.Domain;
+using BusDepartureBoard.Engine.Prediction;
+using BusDepartureBoard.Engine.Tracking;
 using static BusDepartureBoard.Engine.Tests.TestNetwork;
 
 namespace BusDepartureBoard.Engine.Tests;

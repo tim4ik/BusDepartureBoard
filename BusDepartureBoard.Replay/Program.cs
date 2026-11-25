@@ -1,3 +1,8 @@
+using BusDepartureBoard.Replay.Block;
+using BusDepartureBoard.Replay.Board;
+using BusDepartureBoard.Replay.Join;
+using BusDepartureBoard.Replay.Track;
+
 // Replay console: archive -> Engine with a fake clock. Passages and predictions go to a separate output directory.
 // Planned usage: BusDepartureBoard.Replay <archiveDir> <outputDir> [--speed 1|max]
 //
@@ -11,10 +16,10 @@ if (args.Length > 0 && args[0] is "join-audit" or "track-audit" or "board-audit"
     {
         return args[0] switch
         {
-            "join-audit" => await BusDepartureBoard.Replay.JoinAudit.RunAsync(args[1..]),
-            "board-audit" => await BusDepartureBoard.Replay.BoardAudit.RunAsync(args[1..]),
-            "block-audit" => await BusDepartureBoard.Replay.BlockAudit.RunAsync(args[1..]),
-            _ => await BusDepartureBoard.Replay.TrackAudit.RunAsync(args[1..]),
+            "join-audit" => await JoinAudit.RunAsync(args[1..]),
+            "board-audit" => await BoardAudit.RunAsync(args[1..]),
+            "block-audit" => await BlockAudit.RunAsync(args[1..]),
+            _ => await TrackAudit.RunAsync(args[1..]),
         };
     }
     catch (ArgumentException ex)

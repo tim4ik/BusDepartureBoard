@@ -1,5 +1,5 @@
 using BusDepartureBoard.Domain;
-using BusDepartureBoard.Engine;
+using BusDepartureBoard.Engine.Publishing;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.AspNetCore.TestHost;

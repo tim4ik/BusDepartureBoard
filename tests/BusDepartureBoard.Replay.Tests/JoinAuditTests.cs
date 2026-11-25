@@ -1,4 +1,6 @@
 using BusDepartureBoard.Domain;
+using BusDepartureBoard.Engine.Tracking;
+using BusDepartureBoard.Replay.Join;
 
 namespace BusDepartureBoard.Replay.Tests;
 
@@ -196,8 +198,8 @@ public class ScopeConfigTests : IDisposable
         var plain = ScopeConfig.Load(Write("{ \"BusEta\": { \"Scope\": { } } }"));
 
         Assert.Equal(100, tuned.Tracking.OffRouteMeters);
-        Assert.Equal(new Engine.TrackingOptions().SeedWindowMeters, tuned.Tracking.SeedWindowMeters);
-        Assert.Equal(new Engine.TrackingOptions(), plain.Tracking);
+        Assert.Equal(new TrackingOptions().SeedWindowMeters, tuned.Tracking.SeedWindowMeters);
+        Assert.Equal(new TrackingOptions(), plain.Tracking);
     }
 
     [Fact]
