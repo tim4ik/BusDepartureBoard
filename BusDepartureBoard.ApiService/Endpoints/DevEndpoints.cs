@@ -7,8 +7,8 @@ namespace BusDepartureBoard.ApiService.Endpoints;
 /// <summary>Development-only endpoints for checking the loaded data by hand.</summary>
 internal static class DevEndpoints
 {
-    // The schedule half of a board for a whole service day, to compare with a published timetable.
-    // The live endpoint caps at 180 minutes and its snapshot stays empty until Block 5.
+    // The schedule half of a board for a whole service day, to compare with a published timetable. The live endpoint only
+    // reaches PredictionOptions.BoardHorizon ahead.
     public static void Map(RouteGroupBuilder v1) =>
         v1.MapGet("/stops/{atco}/timetable", GetTimetable).WithName("GetTimetable");
 
@@ -45,6 +45,6 @@ internal static class DevEndpoints
                 TripId: d.Trip.TripId,
                 ServiceDate: d.Trip.ServiceDate))
             .ToArray();
-        return Results.Ok(new TimetableDto(network.Stops[atco], day, rows.Length, rows));
+        return Results.Ok(new TimetableDto(StopDto.From(network.Stops[atco]), day, rows.Length, rows));
     }
 }

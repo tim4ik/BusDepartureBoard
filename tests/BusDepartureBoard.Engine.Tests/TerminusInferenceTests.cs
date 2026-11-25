@@ -30,8 +30,8 @@ public class TerminusInferenceTests
             ],
             nextInBlock: linked ? new Dictionary<TripRef, TripRef> { [Ref("A")] = Ref("B") } : null);
         var engine = new Engine(
-            net, new LineOriginTimeMatcher(), new ScheduleDelayPredictor(TimeZoneInfo.Utc, options), new TrackingOptions(),
-            TimeZoneInfo.Utc, options);
+            net, new LineOriginTimeMatcher(), new ScheduleDelayPredictor(TimeZoneInfo.Utc, options), TimeZoneInfo.Utc,
+            new TrackingOptions(), options);
         return new Setup(net, engine);
     }
 
@@ -43,11 +43,11 @@ public class TerminusInferenceTests
 
     /// <summary>A ping keyed on trip B (line 1, from R0, aimed 08:05) at the terminus.</summary>
     private static VehiclePing OnB(DateTimeOffset at, double east = 3000, string vehicle = "V1") =>
-        Ping(at, east, bearing: 270, origin: "R0", aimed: Eight.AddMinutes(5), direction: "inbound", vehicle: vehicle);
+        Ping(at, east, bearing: 270, origin: "R0", aimed: Eight.AddMinutes(5), direction: TravelDirection.Inbound, vehicle: vehicle);
 
     /// <summary>A ping keyed on trip C (line 2, from X0, aimed 08:08) at the terminus.</summary>
     private static VehiclePing OnC(DateTimeOffset at, double east = 3000) =>
-        Ping(at, east, bearing: 270, line: "2", origin: "X0", aimed: Eight.AddMinutes(8), direction: "inbound");
+        Ping(at, east, bearing: 270, line: "2", origin: "X0", aimed: Eight.AddMinutes(8), direction: TravelDirection.Inbound);
 
     /// <summary>Drives the bus on A so that it is <paramref name="lateMinutes"/> behind and reaches the terminus 08:03 + late.</summary>
     private static DateTimeOffset DriveTo(Engine engine, int lateMinutes, string vehicle = "V1")

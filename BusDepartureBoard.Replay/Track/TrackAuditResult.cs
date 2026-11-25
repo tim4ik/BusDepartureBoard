@@ -47,17 +47,7 @@ internal sealed class OperatorAudit
     public double? OffRouteRate => TrackedPings == 0 ? null : (double)OffRoutePings / TrackedPings;
     public double? UnmatchesPerVehicleHour => VehicleHours <= 0 ? null : Totals.Unmatches / VehicleHours;
 
-    public double? OffsetPercentile(double p)
-    {
-        if (Offsets.Count == 0)
-        {
-            return null;
-        }
-
-        var sorted = Offsets.Order().ToList();
-        // Nearest rank: the smallest value with at least p of the sample at or below it.
-        return sorted[Math.Clamp((int)Math.Ceiling(p * sorted.Count) - 1, 0, sorted.Count - 1)];
-    }
+    public double? OffsetPercentile(double p) => AuditStats.Percentile(Offsets.Order().ToList(), p);
 }
 
 internal sealed class TrackAuditResult

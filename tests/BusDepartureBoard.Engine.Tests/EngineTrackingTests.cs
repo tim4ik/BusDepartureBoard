@@ -9,7 +9,7 @@ namespace BusDepartureBoard.Engine.Tests;
 public class EngineTrackingTests
 {
     private static Engine NewEngine(Network net) =>
-        new(net, new LineOriginTimeMatcher(), new ScheduleDelayPredictor(), new TrackingOptions(), TimeZoneInfo.Utc);
+        new(net, new LineOriginTimeMatcher(), new ScheduleDelayPredictor(TimeZoneInfo.Utc), TimeZoneInfo.Utc, new TrackingOptions());
 
     private static Engine EngineWithOneTrip(out Network net)
     {

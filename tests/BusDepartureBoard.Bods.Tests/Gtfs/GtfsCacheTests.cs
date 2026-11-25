@@ -66,7 +66,7 @@ public sealed class GtfsCacheTests : IDisposable
         var handler = new Handler(_ => Ok(ZipBytes("first")));
         var path = await Cache(handler).EnsureAsync(CancellationToken.None);
 
-        Assert.Equal(Path.Combine(_dir, "yorkshire.zip"), path);
+        Assert.Equal(Path.Combine(_dir, new BodsOptions().GtfsCacheFile), path);
         Assert.Equal("first", Marker(path!));
         Assert.False(File.Exists(path + ".tmp"));
     }
@@ -158,7 +158,7 @@ public sealed class GtfsCacheTests : IDisposable
     public async Task Uses_the_cached_zip_when_no_url_is_configured()
     {
         Directory.CreateDirectory(_dir);
-        File.WriteAllBytes(Path.Combine(_dir, "yorkshire.zip"), ZipBytes("local"));
+        File.WriteAllBytes(Path.Combine(_dir, new BodsOptions().GtfsCacheFile), ZipBytes("local"));
         var handler = new Handler(_ => throw new InvalidOperationException("must not call the network"));
 
         var path = await Cache(handler, url: "").EnsureAsync(CancellationToken.None);

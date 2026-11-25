@@ -1,6 +1,6 @@
 using System.IO.Compression;
 
-namespace BusDepartureBoard.Bods.Gtfs;
+namespace BusDepartureBoard.Bods.Gtfs.Readers;
 
 /// <summary>When the export was produced: from feed_info.txt, else the newest file in the zip.</summary>
 internal static class FeedInfoReader

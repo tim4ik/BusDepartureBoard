@@ -6,9 +6,8 @@ namespace BusDepartureBoard.Engine.Prediction;
 /// MVP predictor: the engine measures the delay (the ping's recorded-at minus the scheduled time at the bus's distance), and
 /// this shifts the downstream stops by it. An early bus is assumed to wait at its next timing point. Pure: no clock, no I/O.
 /// </summary>
-public sealed class ScheduleDelayPredictor(TimeZoneInfo? zone = null, PredictionOptions? options = null) : IEtaPredictor
+public sealed class ScheduleDelayPredictor(TimeZoneInfo zone, PredictionOptions? options = null) : IEtaPredictor
 {
-    private readonly TimeZoneInfo _zone = zone ?? TimeZoneInfo.FindSystemTimeZoneById("Europe/London");
     private readonly PredictionOptions _options = options ?? new PredictionOptions();
 
     /// <summary>
@@ -24,7 +23,7 @@ public sealed class ScheduleDelayPredictor(TimeZoneInfo? zone = null, Prediction
         }
 
         var delay = p.DelaySeconds;
-        if (!IsBelievable(delay, _options))
+        if (!EtaPolicy.IsBelievable(delay, _options))
         {
             return [];
         }
@@ -32,13 +31,13 @@ public sealed class ScheduleDelayPredictor(TimeZoneInfo? zone = null, Prediction
         var times = trip.StopTimes;
         var distances = pattern.StopDistances;
         var count = Math.Min(times.Count, distances.Count);
-        var start = ServiceTime.StartOfDay(trip.ServiceDate, _zone);
+        var start = trip.DayStart(zone);
         var d = p.DistanceAlongRoute;
         var passedBy = _options.PassedStopMeters;
 
         // A bus still at its origin cannot leave before it is ready. Its stand can lie a little along the route from the
         // first stop, so "at the origin" is the terminus radius, not the passed-stop distance.
-        if (p.ReadyAt is { } ready && count > 0 && d <= distances[0] + _options.AtTerminusMeters)
+        if (p.ReadyAt is { } ready && count > 0 && EtaPolicy.IsAtOrigin(pattern, d, _options))
         {
             delay = Math.Max(delay, (ready - start.AddSeconds(times[0].DepartureSeconds)).TotalSeconds);
         }
@@ -57,7 +56,7 @@ public sealed class ScheduleDelayPredictor(TimeZoneInfo? zone = null, Prediction
             timing++;
         }
 
-        var tripRef = new TripRef(trip.TripId, trip.ServiceDate);
+        var tripRef = trip.Ref;
         var etas = new List<StopEta>(count - first);
         for (var i = first; i < count; i++)
         {
@@ -76,8 +75,4 @@ public sealed class ScheduleDelayPredictor(TimeZoneInfo? zone = null, Prediction
 
         return etas;
     }
-
-    /// <summary>Whether a delay is a real bus's rather than a wrong match's.</summary>
-    public static bool IsBelievable(double delaySeconds, PredictionOptions options) =>
-        delaySeconds >= -options.MaxEarlyDelay.TotalSeconds && delaySeconds <= options.MaxLateDelay.TotalSeconds;
 }

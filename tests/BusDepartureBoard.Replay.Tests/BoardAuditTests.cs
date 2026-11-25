@@ -193,7 +193,7 @@ public class BoardAuditTests
         var network = FixtureNetwork();
         var track = TrackAudit.Replay(LateArrivalThenSwitch(), network, TimeZoneInfo.Utc, new TrackingOptions());
 
-        var result = BlockAudit.Analyse(track, network, new TrackingOptions());
+        var result = BlockAudit.Analyse(track, network, new TrackingOptions(), new PredictionOptions());
 
         var change = Assert.Single(result.Switches);
         Assert.Equal((SwitchTiming.WhileWaiting, true, true), (change.Timing, change.IsNextInBlock, change.SameTerminus));

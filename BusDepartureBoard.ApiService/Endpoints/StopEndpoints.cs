@@ -34,11 +34,9 @@ internal static class StopEndpoints
             window ?? DefaultWindowMinutes, 1, Math.Max(1, (int)predictionOptions.BoardHorizon.TotalMinutes));
         var until = time.GetUtcNow().AddMinutes(minutes);
         var network = networks.Current;
+        // The board is already in the order riders see it (by shown time), with the shown time worked out by the engine.
         var departures = snapshot.DeparturesByStop.TryGetValue(atco, out var list)
-            ? list.Where(d => d.Expected <= until)
-                .Select(d => ToDto(d, network, predictionOptions.LateGrace))
-                .OrderBy(d => d.Expected).ThenBy(d => d.TripId, StringComparer.Ordinal)
-                .ToArray()
+            ? list.Where(d => d.Expected <= until).Select(d => ToDto(d, network)).ToArray()
             : [];
         return Results.Ok(departures);
     }
@@ -70,23 +68,13 @@ internal static class StopEndpoints
             stops = stops.OrderBy(s => Math.Pow(s.Lat - lat, 2) + Math.Pow((s.Lon - lon) * cosLat, 2));
         }
 
-        return Results.Ok(stops.Select(s => new StopDto(s.AtcoCode, s.Name, s.Lat, s.Lon, s.Indicator, s.Street, s.Bearing, s.Locality)));
+        return Results.Ok(stops.Select(StopDto.From));
     }
 
-    private static DepartureDto ToDto(Departure d, Network? network, TimeSpan lateGrace) => new(
+    /// <summary><c>expected</c> on the wire is the time a rider is shown (<see cref="Departure.Shown"/>).</summary>
+    private static DepartureDto ToDto(Departure d, Network? network) => new(
         d.TripId,
         new OperatorDto(d.Operator, network?.OperatorName(d.Operator) ?? d.Operator),
-        d.Line, d.Destination, d.Scheduled, ShownExpected(d, lateGrace),
-        d.Source switch { EtaSource.Live => "live", EtaSource.Inferred => "inferred", _ => "schedule" },
+        d.Line, d.Destination, d.Scheduled, d.Shown, WireNames.Source(d.Source),
         d.LastSeenSeconds, d.UncertaintySeconds);
-
-    /// <summary>
-    /// The expected time a client should show. A live or inferred bus no more than <paramref name="lateGrace"/> late shows its
-    /// scheduled time, because a delay that small is likely to be caught up. An early bus keeps its real time: showing the
-    /// schedule for it would make riders miss it.
-    /// </summary>
-    internal static DateTimeOffset ShownExpected(Departure d, TimeSpan lateGrace) =>
-        d.Source != EtaSource.Schedule && d.Expected > d.Scheduled && d.Expected - d.Scheduled <= lateGrace
-            ? d.Scheduled
-            : d.Expected;
 }

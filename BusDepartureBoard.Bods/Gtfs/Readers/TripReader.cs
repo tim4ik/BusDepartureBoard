@@ -1,6 +1,6 @@
 using System.IO.Compression;
 
-namespace BusDepartureBoard.Bods.Gtfs;
+namespace BusDepartureBoard.Bods.Gtfs.Readers;
 
 /// <summary>trips.txt: every trip of an in-scope operator, with detail kept only for those that run in the window.</summary>
 internal static class TripReader
@@ -58,10 +58,10 @@ internal static class TripReader
                         Operator = route.Operator,
                         Line = route.Line,
                         Headsign = table.Text(headsign).Trim(),
-                        DirectionId = NullIfBlank(table.Text(direction)),
-                        BlockId = NullIfBlank(table.Text(block)),
-                        ShapeId = NullIfBlank(table.Text(shape)),
-                        VehicleJourneyCode = NullIfBlank(table.Text(journeyCode)),
+                        DirectionId = FeedText.NullIfBlank(table.Text(direction)),
+                        BlockId = FeedText.NullIfBlank(table.Text(block)),
+                        ShapeId = FeedText.NullIfBlank(table.Text(shape)),
+                        VehicleJourneyCode = FeedText.NullIfBlank(table.Text(journeyCode)),
                     }
                     : null,
             };
@@ -69,6 +69,4 @@ internal static class TripReader
 
         return trips;
     }
-
-    private static string? NullIfBlank(string text) => string.IsNullOrWhiteSpace(text) ? null : text.Trim();
 }

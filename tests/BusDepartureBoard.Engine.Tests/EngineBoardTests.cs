@@ -9,8 +9,8 @@ namespace BusDepartureBoard.Engine.Tests;
 public class EngineBoardTests
 {
     private static Engine NewEngine(Network net, PredictionOptions? prediction = null) =>
-        new(net, new LineOriginTimeMatcher(), new ScheduleDelayPredictor(TimeZoneInfo.Utc, prediction), new TrackingOptions(),
-            TimeZoneInfo.Utc, prediction);
+        new(net, new LineOriginTimeMatcher(), new ScheduleDelayPredictor(TimeZoneInfo.Utc, prediction), TimeZoneInfo.Utc,
+            new TrackingOptions(), prediction);
 
     private static TickResult Tick(Engine engine, DateTimeOffset now, params VehiclePing[] pings) =>
         engine.Apply(new PingBatch(now, pings), now);

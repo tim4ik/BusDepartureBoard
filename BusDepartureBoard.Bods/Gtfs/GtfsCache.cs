@@ -7,25 +7,22 @@ using Microsoft.Extensions.Options;
 namespace BusDepartureBoard.Bods.Gtfs;
 
 /// <summary>
-/// Keeps the BODS regional GTFS zip on disk. The download streams to a <c>.tmp</c> file that replaces the cached zip
-/// only after it checks out as a zip, so a failed or partial download never destroys the last good one. When the server
-/// sends an ETag or Last-Modified they are stored beside the zip and sent back as a conditional GET.
+/// Keeps the BODS regional GTFS zip on disk (<see cref="BodsOptions.GtfsCacheFile"/>). A download replaces the cached zip
+/// only after it checks out as a zip (see <see cref="CachedDownload"/>), so a failed or partial download never destroys the
+/// last good one. When the server sends an ETag or Last-Modified they are stored beside the zip and sent back as a
+/// conditional GET.
 /// </summary>
 public sealed class GtfsCache(
     HttpClient http,
     IOptions<BodsOptions> options,
     ILogger<GtfsCache> log)
 {
-    public const string FileName = "yorkshire.zip";
-
     private static readonly string[] RequiredEntries = ["stops.txt", "trips.txt", "stop_times.txt"];
 
     private readonly GtfsCacheValidators _validators =
-        new(Path.Combine(options.Value.GtfsCacheDirectory, FileName + ".validators"), log);
+        new(Path.Combine(options.Value.GtfsCacheDirectory, options.Value.GtfsCacheFile + ".validators"), log);
 
-    private string CacheDirectory => options.Value.GtfsCacheDirectory;
-    public string ZipPath => Path.Combine(CacheDirectory, FileName);
-    private string TempPath => ZipPath + ".tmp";
+    public string ZipPath => Path.Combine(options.Value.GtfsCacheDirectory, options.Value.GtfsCacheFile);
 
     /// <summary>
     /// Brings the cached zip up to date and returns its path, or null when there is no zip at all (not configured, or
@@ -47,9 +44,7 @@ public sealed class GtfsCache(
         }
         catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested)
         {
-            log.LogWarning("GTFS download failed ({Error}); {Fallback}.", $"{ex.GetType().Name}: {ex.Message}",
-                Fallback(existing));
-            TryDelete(TempPath);
+            log.LogWarning("GTFS download failed ({Error}); {Fallback}.", FeedText.Describe(ex), Fallback(existing));
             return existing;
         }
     }
@@ -57,7 +52,6 @@ public sealed class GtfsCache(
     /// <summary>Returns the path to use: the fresh zip, or <paramref name="existing"/> when the server has nothing newer.</summary>
     private async Task<string?> DownloadAsync(string url, string? existing, CancellationToken ct)
     {
-        Directory.CreateDirectory(CacheDirectory);
         using var request = new HttpRequestMessage(HttpMethod.Get, url);
         if (existing is not null)
         {
@@ -81,21 +75,11 @@ public sealed class GtfsCache(
             return existing;
         }
 
-        var bytes = await SaveToTempAsync(response, ct).ConfigureAwait(false);
-        VerifyZip(TempPath);
-        File.Move(TempPath, ZipPath, overwrite: true);
+        var bytes = await CachedDownload.ReplaceAsync(response, ZipPath, VerifyZip, ct).ConfigureAwait(false);
         _validators.Save(response);
         log.LogInformation("Downloaded the GTFS zip: {Megabytes:0.0} MB in {Seconds:0.0}s.",
             bytes / (1024.0 * 1024.0), clock.Elapsed.TotalSeconds);
         return ZipPath;
-    }
-
-    private async Task<long> SaveToTempAsync(HttpResponseMessage response, CancellationToken ct)
-    {
-        await using var input = await response.Content.ReadAsStreamAsync(ct).ConfigureAwait(false);
-        await using var output = new FileStream(TempPath, FileMode.Create, FileAccess.Write, FileShare.None, 1 << 16, useAsync: true);
-        await input.CopyToAsync(output, 1 << 16, ct).ConfigureAwait(false);
-        return output.Length;
     }
 
     private void LogNotConfigured(string? existing)
@@ -123,20 +107,6 @@ public sealed class GtfsCache(
             {
                 throw new InvalidDataException($"The downloaded file has no {required}.");
             }
-        }
-    }
-
-    private static void TryDelete(string path)
-    {
-        try
-        {
-            File.Delete(path);
-        }
-        catch (IOException)
-        {
-        }
-        catch (UnauthorizedAccessException)
-        {
         }
     }
 }

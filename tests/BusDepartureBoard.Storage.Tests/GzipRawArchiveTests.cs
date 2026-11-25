@@ -107,7 +107,9 @@ public sealed class GzipRawArchiveTests : IDisposable
         var bytes = await File.ReadAllBytesAsync(file);
         await File.AppendAllTextAsync(file, "garbage"); // not a gzip member
 
-        await _archive.AppendAsync(T(23, 10, 0, 30), B("second"));
+        // The crash ended the process: the restarted service is a new archive, which repairs the file on its first append.
+        var restarted = new GzipRawArchive(Options.Create(new ArchiveOptions { Directory = _dir, RetentionDays = 30 }));
+        await restarted.AppendAsync(T(23, 10, 0, 30), B("second"));
         var all = await ReadAll(T(23, 0), T(24, 0));
 
         Assert.Equal(["first", "second"], all.Select(r => r.Body));

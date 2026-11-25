@@ -1,6 +1,6 @@
 using System.IO.Compression;
 
-namespace BusDepartureBoard.Bods.Gtfs;
+namespace BusDepartureBoard.Bods.Gtfs.Readers;
 
 /// <summary>shapes.txt is 790 MB for Yorkshire, so only the shapes the kept trips use are collected.</summary>
 internal static class ShapeReader

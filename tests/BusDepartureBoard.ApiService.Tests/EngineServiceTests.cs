@@ -41,7 +41,7 @@ public class EngineServiceTests
         var service = new EngineService(
             provider,
             new LineOriginTimeMatcher(),
-            new ScheduleDelayPredictor(),
+            new ScheduleDelayPredictor(TimeZoneInfo.FindSystemTimeZoneById("Europe/London")),
             batches,
             Channel.CreateUnbounded<StopPassage>(),
             snapshots,
@@ -156,7 +156,7 @@ public class EngineServiceTests
         h.Time.Advance(TimeSpan.FromMinutes(1));
         await TickAsync(h); // too soon to retry
         var beforeRetry = provider.Requested.Count;
-        h.Time.Advance(EngineService.ReloadRetry);
+        h.Time.Advance(new PipelineOptions().NetworkReloadRetry);
         await TickAsync(h); // retried
         await h.Service.StopAsync(CancellationToken.None);
 

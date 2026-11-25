@@ -6,19 +6,22 @@ using Microsoft.Extensions.Configuration;
 namespace BusDepartureBoard.Replay;
 
 /// <summary>
-/// The scope box, time zone and tracking thresholds the API runs with, read from the same appsettings so the audit never
-/// drifts from it.
+/// The scope box, time zone and every threshold the API runs with, read from the same appsettings so the audits never
+/// drift from it.
 /// </summary>
-internal sealed record ScopeConfig(ScopeOptions Scope, TimeZoneInfo Zone, TrackingOptions Tracking)
+internal sealed record ScopeConfig(
+    ScopeOptions Scope,
+    TimeZoneInfo Zone,
+    TrackingOptions Tracking,
+    PredictionOptions Prediction,
+    BlockLinkOptions BlockLinks)
 {
-    /// <summary>The board and next-trip thresholds; not part of the deconstruction the older audits use.</summary>
-    public PredictionOptions Prediction { get; init; } = new();
-
-    private const string TimeZoneKey = "BusEta:TimeZone";
-    private const string DefaultZone = "Europe/London";
     private static readonly string[] ApiSettingsPath = ["BusDepartureBoard.ApiService", "appsettings.json"];
 
-    /// <summary>Loads <paramref name="path"/>, or the API's appsettings.json found by walking up from the working directory.</summary>
+    /// <summary>
+    /// Loads <paramref name="path"/>, or the API's appsettings.json found by walking up from the working directory. A missing
+    /// file or a missing or unknown time zone is an <see cref="ArgumentException"/>.
+    /// </summary>
     public static ScopeConfig Load(string? path)
     {
         path ??= FindApiSettings() ?? throw new ArgumentException(
@@ -29,12 +32,27 @@ internal sealed record ScopeConfig(ScopeOptions Scope, TimeZoneInfo Zone, Tracki
         }
 
         var config = new ConfigurationBuilder().AddJsonFile(Path.GetFullPath(path), optional: false).Build();
-        var scope = config.GetSection(ScopeOptions.Section).Get<ScopeOptions>() ?? new ScopeOptions();
-        var zone = TimeZoneInfo.FindSystemTimeZoneById(config[TimeZoneKey] ?? DefaultZone);
-        var tracking = config.GetSection(TrackingOptions.Section).Get<TrackingOptions>() ?? new TrackingOptions();
-        var prediction = config.GetSection(PredictionOptions.Section).Get<PredictionOptions>() ?? new PredictionOptions();
-        return new ScopeConfig(scope, zone, tracking) { Prediction = prediction };
+        var scope = Bind<ScopeOptions>(config, ScopeOptions.Section);
+        TimeZoneInfo zone;
+        try
+        {
+            zone = scope.FindTimeZone();
+        }
+        catch (Exception ex) when (ex is InvalidOperationException or TimeZoneNotFoundException)
+        {
+            throw new ArgumentException($"{path}: {ex.Message}", ex);
+        }
+
+        return new ScopeConfig(
+            scope,
+            zone,
+            Bind<TrackingOptions>(config, TrackingOptions.Section),
+            Bind<PredictionOptions>(config, PredictionOptions.Section),
+            Bind<BlockLinkOptions>(config, BlockLinkOptions.Section));
     }
+
+    private static T Bind<T>(IConfiguration config, string section) where T : new() =>
+        config.GetSection(section).Get<T>() ?? new T();
 
     private static string? FindApiSettings()
     {

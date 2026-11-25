@@ -1,27 +1,29 @@
 using System.Threading.Channels;
 using BusDepartureBoard.Domain;
+using Microsoft.Extensions.Options;
 
 namespace BusDepartureBoard.ApiService.Services;
 
 /// <summary>
 /// Drains the passage channel into <see cref="IPassageSink"/> so slow I/O never blocks a tick. Whatever is queued is
-/// written as one batch (up to <see cref="MaxBatch"/>), which becomes one transaction in the SQLite sink.
+/// written as one batch (up to <see cref="PipelineOptions.PassageWriteBatch"/>), which becomes one transaction in the
+/// SQLite sink.
 /// </summary>
 public sealed class PassageWriterService(
     Channel<StopPassage> passages,
     IPassageSink sink,
+    IOptions<PipelineOptions> options,
     ILogger<PassageWriterService> log) : BackgroundService
 {
-    private const int MaxBatch = 500;
-
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
+        var maxBatch = options.Value.PassageWriteBatch;
         var reader = passages.Reader;
-        var batch = new List<StopPassage>(MaxBatch);
+        var batch = new List<StopPassage>(maxBatch);
 
         while (await reader.WaitToReadAsync(stoppingToken))
         {
-            while (batch.Count < MaxBatch && reader.TryRead(out var passage))
+            while (batch.Count < maxBatch && reader.TryRead(out var passage))
             {
                 batch.Add(passage);
             }

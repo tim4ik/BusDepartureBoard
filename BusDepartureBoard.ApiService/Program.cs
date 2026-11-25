@@ -1,6 +1,6 @@
 using System.Threading.Channels;
 using BusDepartureBoard.ApiService.Endpoints;
-using BusDepartureBoard.ApiService.Hosting;
+using BusDepartureBoard.ApiService.Http;
 using BusDepartureBoard.ApiService.Services;
 using BusDepartureBoard.Bods;
 using BusDepartureBoard.Bods.Gtfs;
@@ -9,6 +9,7 @@ using BusDepartureBoard.Engine.Prediction;
 using BusDepartureBoard.Engine.Publishing;
 using BusDepartureBoard.Engine.Tracking;
 using BusDepartureBoard.Storage;
+using Microsoft.Extensions.Options;
 
 var builder = WebApplication.CreateBuilder(args);
 
@@ -21,20 +22,24 @@ builder.Services.AddOpenApi();
 // Configuration: scope is config, not code. The BODS key comes from BusEta__Bods__ApiKey (user-secrets in development).
 builder.Services.Configure<ScopeOptions>(builder.Configuration.GetSection(ScopeOptions.Section));
 builder.Services.Configure<BodsOptions>(builder.Configuration.GetSection(BodsOptions.Section));
+builder.Services.Configure<BlockLinkOptions>(builder.Configuration.GetSection(BlockLinkOptions.Section));
 builder.Services.Configure<ArchiveOptions>(builder.Configuration.GetSection(ArchiveOptions.Section));
 builder.Services.Configure<DatabaseOptions>(builder.Configuration.GetSection(DatabaseOptions.Section));
+builder.Services.Configure<PipelineOptions>(builder.Configuration.GetSection(PipelineOptions.Section));
+builder.Services.Configure<TrackingOptions>(builder.Configuration.GetSection(TrackingOptions.Section));
+builder.Services.Configure<PredictionOptions>(builder.Configuration.GetSection(PredictionOptions.Section));
 
-// Clock and time zone. The engine never reads the clock itself; replay swaps in a FakeTimeProvider.
+// The engine's options also go in as plain values: Engine knows nothing of Microsoft.Extensions.Options.
+builder.Services.AddSingleton(sp => sp.GetRequiredService<IOptions<TrackingOptions>>().Value);
+builder.Services.AddSingleton(sp => sp.GetRequiredService<IOptions<PredictionOptions>>().Value);
+
+// Clock and time zone. The engine never reads the clock itself; replay swaps in a FakeTimeProvider. The zone is the
+// scope's (BusEta:Scope:TimeZone), required: a missing one fails at startup instead of reading every time wrong.
 builder.Services.AddSingleton(TimeProvider.System);
-builder.Services.AddSingleton(TimeZoneInfo.FindSystemTimeZoneById(
-    builder.Configuration["BusEta:TimeZone"] ?? "Europe/London"));
+builder.Services.AddSingleton(sp => sp.GetRequiredService<IOptions<ScopeOptions>>().Value.FindTimeZone());
 
 // Seams: swap implementations here (Kalman predictor, another database, more operators) without touching other boxes.
 builder.Services.AddSingleton<INetworkProvider, BodsGtfsProvider>();
-builder.Services.AddSingleton(
-    builder.Configuration.GetSection(TrackingOptions.Section).Get<TrackingOptions>() ?? new TrackingOptions());
-builder.Services.AddSingleton(
-    builder.Configuration.GetSection(PredictionOptions.Section).Get<PredictionOptions>() ?? new PredictionOptions());
 builder.Services.AddSingleton<ITripMatcher, LineOriginTimeMatcher>();
 builder.Services.AddSingleton<IEtaPredictor, ScheduleDelayPredictor>();
 builder.Services.AddSingleton<IRawArchive, GzipRawArchive>();
@@ -47,11 +52,18 @@ builder.Services.AddBodsHttpClients();
 builder.Services.AddSingleton<SnapshotHolder>();
 builder.Services.AddSingleton<NetworkHolder>();
 
-// Bounded channels, single consumer each, so the engine hot path needs no locks.
-builder.Services.AddSingleton(Channel.CreateBounded<PingBatch>(
-    new BoundedChannelOptions(64) { SingleReader = true, FullMode = BoundedChannelFullMode.Wait }));
-builder.Services.AddSingleton(Channel.CreateBounded<StopPassage>(
-    new BoundedChannelOptions(10_000) { SingleReader = true, FullMode = BoundedChannelFullMode.Wait }));
+// Bounded channels, single consumer each, so the engine hot path needs no locks. Writers wait on a full batch channel; the
+// engine never waits on the passage channel (see PipelineOptions.PassageCapacity).
+builder.Services.AddSingleton(sp => Channel.CreateBounded<PingBatch>(
+    new BoundedChannelOptions(sp.GetRequiredService<IOptions<PipelineOptions>>().Value.BatchCapacity)
+    {
+        SingleReader = true, FullMode = BoundedChannelFullMode.Wait,
+    }));
+builder.Services.AddSingleton(sp => Channel.CreateBounded<StopPassage>(
+    new BoundedChannelOptions(sp.GetRequiredService<IOptions<PipelineOptions>>().Value.PassageCapacity)
+    {
+        SingleReader = true, FullMode = BoundedChannelFullMode.Wait,
+    }));
 
 builder.Services.AddHostedService<PollerService>();
 builder.Services.AddHostedService<EngineService>();

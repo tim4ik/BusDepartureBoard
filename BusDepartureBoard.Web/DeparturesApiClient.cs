@@ -18,21 +18,27 @@ public sealed record Departure(
     /// <summary>A bus waiting at the terminus is expected to run the trip (the time is its earliest departure).</summary>
     public bool IsInferred => Source == "inferred";
 
-    /// <summary>The time to show: minutes while the bus is under 20 minutes away, the clock time after that.</summary>
-    public string DueText(DateTimeOffset now)
+    /// <summary>A bus this close shows a countdown in minutes; further out it shows its clock time.</summary>
+    public const int CountdownMinutes = 20;
+
+    /// <summary>The time to show: minutes while the bus is under <see cref="CountdownMinutes"/> away, the clock time after.</summary>
+    public string DueText(DateTimeOffset now, TimeZoneInfo zone)
     {
         var minutes = (int)Math.Ceiling((Expected - now).TotalMinutes);
         return minutes switch
         {
             <= 0 => "Due",
-            < 20 => $"{minutes} min",
-            _ => Expected.ToLocalTime().ToString("HH:mm"),
+            < CountdownMinutes => $"{minutes} min",
+            _ => Clock(Expected, zone),
         };
     }
 
     /// <summary>The timetable time, when the expected time differs from it by a minute or more.</summary>
-    public string? ScheduledNote =>
-        Math.Abs((Expected - Scheduled).TotalSeconds) >= 60 ? $"sched. {Scheduled.ToLocalTime():HH:mm}" : null;
+    public string? ScheduledNote(TimeZoneInfo zone) =>
+        Math.Abs((Expected - Scheduled).TotalSeconds) >= 60 ? $"sched. {Clock(Scheduled, zone)}" : null;
+
+    private static string Clock(DateTimeOffset at, TimeZoneInfo zone) =>
+        TimeZoneInfo.ConvertTime(at, zone).ToString("HH:mm", System.Globalization.CultureInfo.InvariantCulture);
 
     public string SourceLabel => IsLive ? "live" : IsInferred ? "bus arriving" : "scheduled";
 }

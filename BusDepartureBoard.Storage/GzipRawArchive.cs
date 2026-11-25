@@ -11,7 +11,9 @@ namespace BusDepartureBoard.Storage;
 /// Hourly gzip files (<c>{Directory}/yyyy/MM/dd/HH.siri.gz</c>, hour in UTC) of records
 /// <c>[int64 fetch time, unix ms][int32 length][body]</c>, kept <see cref="ArchiveOptions.RetentionDays"/> days.
 /// Each append is one complete gzip member, so a file is a valid concatenation of members and a crash can lose only the
-/// record being written. The raw archive is the one store that cannot be rebuilt, so it is written from the first hour.
+/// record being written. A damaged tail is cut off once, when this process first appends to an hour's file (or after a
+/// failed write); after that this instance is the file's only writer, so a full scan per append would only cost time. The
+/// raw archive is the one store that cannot be rebuilt, so it is written from the first hour.
 /// </summary>
 public sealed class GzipRawArchive(IOptions<ArchiveOptions> options) : IRawArchive
 {
@@ -32,17 +34,28 @@ public sealed class GzipRawArchive(IOptions<ArchiveOptions> options) : IRawArchi
         {
             var root = options.Value.Directory;
             var file = FilePath(root, hour);
-            System.IO.Directory.CreateDirectory(Path.GetDirectoryName(file)!);
-            RepairTail(file);
-
-            // One write of one complete gzip member, opened and closed each time.
-            await using (var fs = new FileStream(file, FileMode.Append, FileAccess.Write, FileShare.Read,
-                bufferSize: 1, useAsync: true))
+            var firstOfHour = hour != _lastHour;
+            if (firstOfHour)
             {
-                await fs.WriteAsync(record).ConfigureAwait(false);
+                System.IO.Directory.CreateDirectory(Path.GetDirectoryName(file)!);
+                RepairTail(file);
             }
 
-            if (hour != _lastHour)
+            try
+            {
+                // One write of one complete gzip member, opened and closed each time.
+                await using var fs = new FileStream(file, FileMode.Append, FileAccess.Write, FileShare.Read,
+                    bufferSize: 1, useAsync: true);
+                await fs.WriteAsync(record).ConfigureAwait(false);
+            }
+            catch
+            {
+                // The write may have left part of a member behind: repair before the next append.
+                _lastHour = DateTimeOffset.MinValue;
+                throw;
+            }
+
+            if (firstOfHour)
             {
                 _lastHour = hour;
                 DeleteExpiredDays(root, utc, options.Value.RetentionDays);

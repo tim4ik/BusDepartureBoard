@@ -1,16 +1,13 @@
-using BusDepartureBoard.Bods.Gtfs;
 using BusDepartureBoard.Bods.Siri;
 using BusDepartureBoard.Domain;
-using BusDepartureBoard.Storage;
-using Microsoft.Extensions.Logging.Abstractions;
-using Microsoft.Extensions.Options;
 
 namespace BusDepartureBoard.Replay.Join;
 
 /// <summary>
-/// <c>join-audit</c>: runs archived SIRI-VM pings against the GTFS network and reports, per operator, how the Block 4
-/// matcher key (operator, line, origin stop, origin aimed departure) joins to trips, how SIRI direction pairs with GTFS
-/// <c>direction_id</c>, and whether the journey refs equal <c>vehicle_journey_code</c>. It is the go/no-go for Block 4.
+/// <c>join-audit</c>: runs archived SIRI-VM pings against the GTFS network and reports, per operator, how the matcher key
+/// (operator, line, origin stop, origin aimed departure) joins to trips, how SIRI direction pairs with GTFS
+/// <c>direction_id</c>, and whether the journey refs equal <c>vehicle_journey_code</c>. It is the go/no-go for matching an
+/// operator at all.
 /// </summary>
 internal static class JoinAudit
 {
@@ -23,7 +20,8 @@ internal static class JoinAudit
             return 2;
         }
 
-        var (scope, zone, _) = ScopeConfig.Load(options.ConfigPath);
+        var config = ScopeConfig.Load(options.ConfigPath);
+        var zone = config.Zone;
         var pings = await ReadPingsAsync(options.Source, options.Date, zone).ConfigureAwait(false);
         if (pings.Count == 0)
         {
@@ -34,7 +32,7 @@ internal static class JoinAudit
         // The service date is the (local) date of the pings, unless one is given.
         var serviceDate = options.Date ?? ServiceTime.LocalDate(pings.Min(p => p.RecordedAt), zone);
         Console.WriteLine($"Loading {options.ZipPath} for {serviceDate:yyyy-MM-dd} ...");
-        var network = GtfsNetworkLoader.Load(options.ZipPath, serviceDate, scope, zone, NullLogger.Instance);
+        var network = AuditInputs.LoadNetwork(options.ZipPath, serviceDate, config);
         Console.WriteLine($"Network {network.Version}: {network.Trips.Count} trips; {pings.Count} unique pings.\n");
 
         JoinAuditReport.Write(Console.Out, Tally(pings, network));
@@ -88,9 +86,7 @@ internal static class JoinAudit
             throw new ArgumentException("--date is required when the source is an archive directory.");
         }
 
-        var archive = new GzipRawArchive(Options.Create(new ArchiveOptions { Directory = source }));
-        var (from, to) = ServiceTime.ClockDay(day, zone);
-        await foreach (var (_, body) in archive.ReadAsync(from, to))
+        await foreach (var (_, body) in AuditInputs.ReadDay(source, day, zone))
         {
             using var stream = new MemoryStream(body, writable: false);
             Add(stream);

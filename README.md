@@ -89,7 +89,7 @@ The API listens on `http://localhost:5366`. `BusDepartureBoard.ApiService/BusDep
 dotnet test BusDepartureBoard.slnx
 ```
 
-`RealGtfsTests` runs against a real zip at `data/gtfs/yorkshire.zip` in the repo root when that file exists. Without it, the test logs a message and passes.
+`RealGtfsTests` runs against a real zip at `data/gtfs/yorkshire.zip` (the `GtfsCacheFile` the API is configured with) in the repo root when that file exists. Without it, the test logs a message and passes.
 
 ## API
 
@@ -118,15 +118,18 @@ Scope and tuning live in configuration, not code. Everything is under the `BusEt
 
 | Section | Notable keys |
 | --- | --- |
-| `BusEta:Scope` | `Name`, `BoundingBox` (`MinLat`/`MaxLat`/`MinLon`/`MaxLon`), `Operators` (comma-separated NOCs or `*`) |
-| `BusEta:Bods` | `BaseUrl`, `PollSeconds`, `GtfsUrl`, `GtfsCacheDirectory`, `NaptanUrl`, `ApiKey` (set it through secrets or the environment, never in the file) |
+| `BusEta:Scope` | `BoundingBox` (`MinLat`/`MaxLat`/`MinLon`/`MaxLon`), `Operators` (comma-separated NOCs or `*`), `TimeZone` (required, for example `Europe/London`) |
+| `BusEta:Bods` | `BaseUrl`, `PollSeconds`, `MaxBackoff`, `GtfsUrl`, `GtfsCacheDirectory`, `GtfsCacheFile`, `NaptanUrl`, timeouts, `ApiKey` (set it through secrets or the environment, never in the file) |
 | `BusEta:Archive` | `Directory`, `RetentionDays` |
 | `BusEta:Database` | `Path` |
 | `BusEta:Tracking` | Matcher and tracker thresholds, plus the stale and lost timers (see `TrackingOptions`) |
 | `BusEta:Prediction` | Board horizon, layovers, inference and late-grace settings (see `PredictionOptions`) |
-| `BusEta:TimeZone` | Defaults to `Europe/London` |
+| `BusEta:BlockLinks` | How a trip is linked to the next one its bus runs (see `BlockLinkOptions`) |
+| `BusEta:Pipeline` | Channel sizes, passage batch size and log intervals (see `PipelineOptions`) |
 
 In environment variables, use `__` in place of `:`, for example `BusEta__Bods__ApiKey`.
+
+The web frontend has one setting of its own, `Board:TimeZone` in `BusDepartureBoard.Web/appsettings.json`: the zone it shows clock times in. Keep it the same as `BusEta:Scope:TimeZone`.
 
 ## Replay audits
 

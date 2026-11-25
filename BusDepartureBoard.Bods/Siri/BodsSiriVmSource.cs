@@ -10,7 +10,7 @@ namespace BusDepartureBoard.Bods.Siri;
 /// <summary>
 /// Polls the BODS datafeed for the configured bounding box at a fixed rate, appends each raw response to
 /// <see cref="IRawArchive"/> before parsing, and yields one <see cref="PingBatch"/> per response. Errors back off
-/// exponentially (capped at <see cref="MaxBackoff"/>); the next tick is the retry. The API key travels as a query
+/// exponentially (capped at <see cref="BodsOptions.MaxBackoff"/>); the next tick is the retry. The API key travels as a query
 /// parameter, so request URLs are never logged and exception text is scrubbed of the key.
 /// </summary>
 public sealed class BodsSiriVmSource(
@@ -23,7 +23,6 @@ public sealed class BodsSiriVmSource(
     TimeZoneInfo zone,
     ILogger<BodsSiriVmSource> log) : IPositionSource
 {
-    public static readonly TimeSpan MaxBackoff = TimeSpan.FromMinutes(2);
     private const int MaxResponseBytes = 64 * 1024 * 1024;
     private static readonly TimeSpan SummaryEvery = TimeSpan.FromMinutes(1);
 
@@ -88,7 +87,7 @@ public sealed class BodsSiriVmSource(
             {
                 failures++;
                 var backoff = TimeSpan.FromTicks(Math.Min(
-                    MaxBackoff.Ticks, interval.Ticks * (1L << Math.Min(failures, 10))));
+                    opts.MaxBackoff.Ticks, interval.Ticks * (1L << Math.Min(failures, 10))));
                 delay = backoff;
                 nextDue = time.GetUtcNow() + backoff;
             }
@@ -158,7 +157,7 @@ public sealed class BodsSiriVmSource(
         }
         catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested)
         {
-            var message = $"{ex.GetType().Name}: {Redact(ex.Message, apiKey)}";
+            var message = FeedText.Describe(ex, apiKey);
             log.LogWarning("BODS datafeed request failed. {Error}", message);
             status.RecordFailure(time.GetUtcNow(), null, message);
             return null;
@@ -210,7 +209,7 @@ public sealed class BodsSiriVmSource(
         }
         catch (Exception ex) when (ex is System.Xml.XmlException or InvalidOperationException or FormatException)
         {
-            var message = $"{ex.GetType().Name}: {Redact(ex.Message, apiKey)}";
+            var message = FeedText.Describe(ex, apiKey);
             log.LogError("Could not parse a {Bytes}-byte BODS response (archived). {Error}", fetched.Body.Length, message);
             status.RecordFailure(fetched.FetchedAt, 200, "parse failed: " + message);
             return null;
@@ -261,10 +260,6 @@ public sealed class BodsSiriVmSource(
     private bool IsBusyTime(DateTimeOffset at)
     {
         var hour = TimeZoneInfo.ConvertTime(at, zone).Hour;
-        return hour is >= 7 and < 20;
+        return hour >= options.Value.BusyFromHour && hour < options.Value.BusyToHour;
     }
-
-    private static string Redact(string text, string apiKey) =>
-        text.Replace(apiKey, "***", StringComparison.Ordinal)
-            .Replace(Uri.EscapeDataString(apiKey), "***", StringComparison.Ordinal);
 }

@@ -11,8 +11,8 @@ namespace BusDepartureBoard.Storage;
 public sealed class SqlitePassageSink(SqliteDatabase database) : IPassageSink
 {
     private const string InsertSql = """
-        INSERT INTO stop_passages (trip_id, service_date, operator, vehicle_ref, stop_atco, passed_at_ms, interpolated)
-        VALUES ($trip, $date, $op, $vehicle, $stop, $passed, $interp);
+        INSERT INTO stop_passages (trip_id, service_date, operator, vehicle_ref, stop_atco, stop_index, passed_at_ms, interpolated)
+        VALUES ($trip, $date, $op, $vehicle, $stop, $index, $passed, $interp);
         """;
 
     public void Write(IReadOnlyList<StopPassage> passages)
@@ -33,6 +33,7 @@ public sealed class SqlitePassageSink(SqliteDatabase database) : IPassageSink
         var op = cmd.Parameters.Add("$op", SqliteType.Text);
         var vehicle = cmd.Parameters.Add("$vehicle", SqliteType.Text);
         var stop = cmd.Parameters.Add("$stop", SqliteType.Text);
+        var index = cmd.Parameters.Add("$index", SqliteType.Integer);
         var passed = cmd.Parameters.Add("$passed", SqliteType.Integer);
         var interp = cmd.Parameters.Add("$interp", SqliteType.Integer);
 
@@ -43,6 +44,7 @@ public sealed class SqlitePassageSink(SqliteDatabase database) : IPassageSink
             op.Value = p.Vehicle.Operator;
             vehicle.Value = p.Vehicle.VehicleRef;
             stop.Value = p.StopAtcoCode;
+            index.Value = p.StopIndex is { } i ? i : DBNull.Value;
             passed.Value = p.PassedAt.ToUnixTimeMilliseconds();
             interp.Value = p.Interpolated ? 1 : 0;
             cmd.ExecuteNonQuery();

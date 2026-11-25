@@ -27,13 +27,13 @@ dotnet run --project BusDepartureBoard.AppHost            # full app (needs Para
 
 ## Domain conventions
 
-- **Instants** are `DateTimeOffset` in UTC. **Timetable times** are `ServiceTime` (service date plus seconds from "noon minus 12 h" local time), so GTFS times past 24:00 and clock changes resolve correctly. Convert through the helpers in `Domain/ServiceTime.cs`. Don't do time-zone arithmetic yourself.
+- **Instants** are `DateTimeOffset` in UTC. **Timetable times** are `ServiceTime` (service date plus seconds from "noon minus 12 h" local time), so GTFS times past 24:00 and clock changes resolve correctly. Convert through the helpers in `Domain/ServiceTime.cs` and on `Trip` (`DepartureAt`, `ArrivalAt`, `Ref`). Don't do time-zone arithmetic yourself.
 - **Identity:**
   - A vehicle is `(operator NOC, vehicle ref)`.
   - A stop is its ATCO code.
   - Trip IDs are namespaced by dataset.
 - **Prefer no ETA over a wrong one.** An ambiguous match, an implausible delay (`MaxEarlyDelay`, `MaxLateDelay`) or a stale vehicle falls back to the scheduled time, labelled `schedule`. Keep that bias.
-- **Thresholds go in options, not constants.** Tracking and prediction values live in `TrackingOptions` (`BusEta:Tracking`) and `PredictionOptions` (`BusEta:Prediction`), with the starting values as defaults. Replay tunes them. Add a new threshold there with a doc comment that says what it means.
+- **Thresholds go in options, not constants.** Tracking and prediction values live in `TrackingOptions` (`BusEta:Tracking`) and `PredictionOptions` (`BusEta:Prediction`), block linking in `BlockLinkOptions` (`BusEta:BlockLinks`), with the starting values as defaults. Rules every predictor must obey (plausible delay, at the origin, the shown time) live in `EtaPolicy`, not in a predictor. Replay tunes them. Add a new threshold there with a doc comment that says what it means.
   - Arrays bind by appending, not replacing. That is why `InferNextTripOperators` has no default. Keep array options null by default.
 - **Scope is configuration.** Don't hard-code York, operators or URLs. Use `ScopeOptions` and `BodsOptions`.
 - **Scope stops are a subset of the network's stops.** The network also holds out-of-scope stops of trips that cross the box edge. Use `network.ScopeStops` or `GetScopeStops()` for anything user-facing.
@@ -70,7 +70,7 @@ dotnet run --project BusDepartureBoard.AppHost            # full app (needs Para
 
 ## Comments and style
 
-- **Comments explain why.** Look at `PredictionOptions` or `StopEndpoints.ShownExpected` for examples. Write full sentences and keep them current when behaviour changes.
+- **Comments explain why.** Look at `PredictionOptions` or `EtaPolicy.ShownTime` for examples. Write full sentences and keep them current when behaviour changes.
 - **Options are records** with `init` properties and defaults. Domain types are immutable where they can be.
 - **Folders group a project by area, and namespaces follow folders.** For example, `Engine/Tracking` is `BusDepartureBoard.Engine.Tracking`. Put a new file in the folder of its area, and mirror that folder in its test project. `Engine.cs`, `Engine.Boards.cs` and `MatchStats.cs` stay at the root of `Engine` because the whole tick uses them.
 - **Local data is ignored by git.** Don't commit anything under `data/`, or the untracked design notes in the repo root (`Block N — *.md`, `Bus ETA Service — Architecture.md`, `*.yml`).

@@ -29,6 +29,12 @@ public sealed record PredictionOptions
     /// <summary>A waiting bus counts as at the terminus within this of the trip's last stop.</summary>
     public double AtTerminusMeters { get; init; } = 300;
 
+    /// <summary>
+    /// How long after its last scheduled arrival a trip's passed stops are remembered. Until then the stops a bus already
+    /// passed stay off the trip's board, even after the bus is lost; after it the trip has long left every board.
+    /// </summary>
+    public TimeSpan ForgetPassedTripsAfter { get; init; } = TimeSpan.FromHours(1);
+
     /// <summary>An inferred trip is dropped when the key has not switched this long after its departure.</summary>
     public TimeSpan InferredDropAfter { get; init; } = TimeSpan.FromMinutes(5);
 

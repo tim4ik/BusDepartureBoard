@@ -6,8 +6,19 @@ namespace BusDepartureBoard.Domain;
 public readonly record struct PolylineProjection(int Segment, double AlongMeters, double OffsetMeters);
 
 /// <summary>
+/// Restricts a projection to segments heading within <paramref name="ToleranceDegrees"/> of <paramref name="Degrees"/>
+/// (clockwise from north).
+/// </summary>
+public readonly record struct BearingFilter(double Degrees, double ToleranceDegrees)
+{
+    /// <summary>A filter for a reported bearing; null (no filter) when the vehicle reported none.</summary>
+    public static BearingFilter? From(double? degrees, double toleranceDegrees) =>
+        degrees is { } d ? new BearingFilter(d, toleranceDegrees) : null;
+}
+
+/// <summary>
 /// Pure planar geometry on [lat, lon] polylines, accurate to well under a metre at city scale. Distances are metres.
-/// Shared by the GTFS loader (stop distances along a pattern) and the Block 4 tracker (vehicle distance along a pattern).
+/// Shared by the GTFS loader (stop distances along a pattern) and the progress tracker (vehicle distance along a pattern).
 /// </summary>
 public static class Polylines
 {
@@ -114,9 +125,9 @@ public static class Polylines
 
     /// <summary>
     /// Projects a point onto the line, looking only at segments that overlap
-    /// <c>[<paramref name="minAlongMeters"/>, <paramref name="maxAlongMeters"/>]</c>. With a <paramref name="bearingDegrees"/>
-    /// (clockwise from north) segments whose heading differs by more than <paramref name="bearingToleranceDegrees"/> are
-    /// skipped; a null bearing means the vehicle is stopped, so the check is skipped rather than failing. Among the
+    /// <c>[<paramref name="minAlongMeters"/>, <paramref name="maxAlongMeters"/>]</c>. With a <paramref name="bearing"/>
+    /// filter, segments heading outside it are skipped; null means no bearing is known, so the check is skipped rather than
+    /// failing. Among the
     /// remaining segments the nearest wins, and where a loop passes the same place twice the earliest one within
     /// <paramref name="toleranceMeters"/> of it. The distance along is clamped into the window. Null when no segment
     /// qualifies. Allocation-free.
@@ -128,9 +139,8 @@ public static class Polylines
         double lon,
         double minAlongMeters,
         double maxAlongMeters,
-        double? bearingDegrees = null,
-        double toleranceMeters = 15,
-        double bearingToleranceDegrees = 90)
+        BearingFilter? bearing = null,
+        double toleranceMeters = 15)
     {
         if (line.Count < 2 || maxAlongMeters < minAlongMeters)
         {
@@ -141,7 +151,7 @@ public static class Polylines
         var nearest = double.PositiveInfinity;
         for (var i = 0; i < line.Count - 1; i++)
         {
-            if (!Eligible(line, cumulative, i, minAlongMeters, maxAlongMeters, bearingDegrees, bearingToleranceDegrees, cosLat))
+            if (!Eligible(line, cumulative, i, minAlongMeters, maxAlongMeters, bearing, cosLat))
             {
                 continue;
             }
@@ -157,7 +167,7 @@ public static class Polylines
         var limit = nearest + toleranceMeters;
         for (var i = 0; i < line.Count - 1; i++)
         {
-            if (!Eligible(line, cumulative, i, minAlongMeters, maxAlongMeters, bearingDegrees, bearingToleranceDegrees, cosLat))
+            if (!Eligible(line, cumulative, i, minAlongMeters, maxAlongMeters, bearing, cosLat))
             {
                 continue;
             }
@@ -185,7 +195,7 @@ public static class Polylines
 
     private static bool Eligible(
         IReadOnlyList<(double Lat, double Lon)> line, double[] cumulative, int segment,
-        double minAlong, double maxAlong, double? bearing, double bearingTolerance, double cosLat)
+        double minAlong, double maxAlong, BearingFilter? bearing, double cosLat)
     {
         if (cumulative[segment + 1] < minAlong || cumulative[segment] > maxAlong)
         {
@@ -205,8 +215,8 @@ public static class Polylines
         }
 
         var heading = Math.Atan2(dx, dy) * 180.0 / Math.PI;
-        var difference = Math.Abs((heading - b + 540.0) % 360.0 - 180.0);
-        return difference <= bearingTolerance;
+        var difference = Math.Abs((heading - b.Degrees + 540.0) % 360.0 - 180.0);
+        return difference <= b.ToleranceDegrees;
     }
 
     /// <summary>The point <paramref name="alongMeters"/> from the start of the line, clamped to its ends.</summary>

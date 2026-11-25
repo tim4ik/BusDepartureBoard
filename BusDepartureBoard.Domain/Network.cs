@@ -46,7 +46,22 @@ public sealed record Trip(
     string? VehicleJourneyCode,
     string PatternId,
     DateOnly ServiceDate,
-    IReadOnlyList<TripStopTime> StopTimes);
+    IReadOnlyList<TripStopTime> StopTimes)
+{
+    /// <summary>This run's identity: the trip id on its service date.</summary>
+    public TripRef Ref => new(TripId, ServiceDate);
+
+    /// <summary>Second 0 of this run's service day (see <see cref="ServiceTime.StartOfDay"/>).</summary>
+    public DateTimeOffset DayStart(TimeZoneInfo zone) => ServiceTime.StartOfDay(ServiceDate, zone);
+
+    /// <summary>The scheduled departure from the stop at <paramref name="stopIndex"/>, as a UTC instant.</summary>
+    public DateTimeOffset DepartureAt(int stopIndex, TimeZoneInfo zone) =>
+        DayStart(zone).AddSeconds(StopTimes[stopIndex].DepartureSeconds);
+
+    /// <summary>The scheduled arrival at the stop at <paramref name="stopIndex"/>, as a UTC instant.</summary>
+    public DateTimeOffset ArrivalAt(int stopIndex, TimeZoneInfo zone) =>
+        DayStart(zone).AddSeconds(StopTimes[stopIndex].ArrivalSeconds);
+}
 
 /// <summary>Directed stop pair; the key for learned travel times and stable across timetable revisions.</summary>
 public readonly record struct Link(string FromAtco, string ToAtco);
@@ -55,7 +70,7 @@ public readonly record struct Link(string FromAtco, string ToAtco);
 public readonly record struct ScheduledDeparture(Trip Trip, int StopIndex, DateTimeOffset At);
 
 /// <summary>
-/// The Block 4 matcher key: operator, line, origin stop and the origin's scheduled departure as a UTC instant.
+/// The matcher key: operator, line, origin stop and the origin's scheduled departure as a UTC instant.
 /// An instant (not seconds) so a lookup needs no service-date arithmetic.
 /// </summary>
 public readonly record struct OriginKey(string Operator, string Line, string OriginStop, DateTimeOffset Departure);
@@ -99,10 +114,8 @@ public sealed class Network
         new Dictionary<LineDepartureKey, IReadOnlyList<TripRef>>();
 
     /// <summary>
-    /// A trip to the next one in the same GTFS block, when the bus can plausibly run both: the next starts near the
-    /// previous one's last stop and soon after it arrives. Trips without a block (First York's feed has none) get a guessed
-    /// link instead: the earliest trip of the same operator and line leaving near the terminus soon after the arrival. A
-    /// guess is weaker than a block; <c>block-audit</c> measures it per operator.
+    /// A trip to the next one in the same block, when the bus can plausibly run both (see <see cref="BlockLinks"/>). Trips
+    /// without a block get a guessed link instead, which is weaker; <c>block-audit</c> measures it per operator.
     /// </summary>
     public IReadOnlyDictionary<TripRef, TripRef> NextInBlock { get; init; } = new Dictionary<TripRef, TripRef>();
 

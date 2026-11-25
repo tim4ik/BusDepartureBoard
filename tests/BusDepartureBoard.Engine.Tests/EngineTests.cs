@@ -15,7 +15,8 @@ public class EngineTests
     {
         var clock = new FakeTimeProvider(new DateTimeOffset(2026, 11, 25, 8, 0, 0, TimeSpan.Zero));
         var engine = new Engine(
-            Network.Empty(new DateOnly(2026, 11, 25)), new LineOriginTimeMatcher(), new ScheduleDelayPredictor());
+            Network.Empty(new DateOnly(2026, 11, 25)), new LineOriginTimeMatcher(), new ScheduleDelayPredictor(TimeZoneInfo.Utc),
+            TimeZoneInfo.Utc);
         var fetched = clock.GetUtcNow();
 
         var result = engine.Apply(
@@ -29,7 +30,8 @@ public class EngineTests
     {
         var clock = new FakeTimeProvider(new DateTimeOffset(2026, 11, 25, 8, 0, 0, TimeSpan.Zero));
         var engine = new Engine(
-            Network.Empty(new DateOnly(2026, 11, 25)), new LineOriginTimeMatcher(), new ScheduleDelayPredictor());
+            Network.Empty(new DateOnly(2026, 11, 25)), new LineOriginTimeMatcher(), new ScheduleDelayPredictor(TimeZoneInfo.Utc),
+            TimeZoneInfo.Utc);
 
         var result = engine.Apply(new PingBatch(clock.GetUtcNow().AddSeconds(-3), []), clock.GetUtcNow());
 
