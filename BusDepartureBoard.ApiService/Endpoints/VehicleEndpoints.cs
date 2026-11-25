@@ -1,4 +1,4 @@
-using BusDepartureBoard.Engine;
+using BusDepartureBoard.Engine.Publishing;
 
 namespace BusDepartureBoard.ApiService.Endpoints;
 

@@ -1,4 +1,6 @@
 using BusDepartureBoard.Domain;
+using BusDepartureBoard.Engine.Prediction;
+using BusDepartureBoard.Engine.Tracking;
 using Microsoft.Extensions.Time.Testing;
 
 namespace BusDepartureBoard.Engine.Tests;

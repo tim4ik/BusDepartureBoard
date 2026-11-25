@@ -1,5 +1,9 @@
 using BusDepartureBoard.Domain;
-using BusDepartureBoard.Engine;
+using BusDepartureBoard.Engine.Prediction;
+using BusDepartureBoard.Engine.Tracking;
+using BusDepartureBoard.Replay.Block;
+using BusDepartureBoard.Replay.Board;
+using BusDepartureBoard.Replay.Track;
 
 namespace BusDepartureBoard.Replay.Tests;
 
